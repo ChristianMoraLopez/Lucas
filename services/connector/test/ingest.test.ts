@@ -1281,6 +1281,23 @@ describe('por privado, con la cuenta dicha («Casa: …»)', () => {
     await ing.onMessage(contador, wa, privado({ text: 'gracias' }));
     expect(await ing.onMessage(contador, wa, privado({ text: 'casa: Pagué $86.000 en Éxito' }))).toBe('gasto_privado:anotado');
     expect(store.anotadosPorPrivado.at(-1)).toMatchObject({ accountId: 'casa', kind: 'text', text: 'Pagué $86.000 en Éxito' });
+    // Una foto con «Casa» de pie de foto: a la Casa, con la foto, sin preguntar
+    const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#FFFFFF' } })
+      .png()
+      .toBuffer();
+    expect(
+      await ing.onMessage(
+        contador,
+        wa,
+        privado({
+          messageId: 'W-CASA',
+          text: 'Casa',
+          media: { kind: 'photo', mimeType: 'image/png', fileName: null, sizeBytes: png.length, download: async () => png },
+        }),
+      ),
+    ).toBe('gasto_privado:anotado');
+    expect(store.anotadosPorPrivado.at(-1)).toMatchObject({ accountId: 'casa', kind: 'photo', text: null });
+    expect(store.anotadosPorPrivado.at(-1)?.mediaPath).toMatch(/^casa\/whatsapp\//);
     // «Guardar en la cuenta de la casa: …» también
     expect(await ing.onMessage(contador, wa, privado({ text: 'Guardar en la cuenta de la Casa: Pagué Rappi en $32.900' }))).toBe('gasto_privado:anotado');
     expect(store.anotadosPorPrivado.at(-1)).toMatchObject({ accountId: 'casa', text: 'Pagué Rappi en $32.900' });
