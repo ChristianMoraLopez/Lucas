@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/node';
 import { avisarChepito } from './chepito.js';
 import { avisarCobros } from './cobros.js';
 import { ConfigError, loadConfig } from './config.js';
+import { conversadorOllama } from './conversa.js';
 import { SessionCipher } from './crypto.js';
 import { startHealthServer } from './health.js';
 import { Ingestor } from './ingest.js';
@@ -59,7 +60,16 @@ const joins = new RateLimiter({
 });
 // Qwen solo clasifica las preguntas que las reglas no entienden (los números salen de la base)
 const clasificar = config.ollama ? clasificadorOllama(config.ollama, log) : null;
-const ingestor = new Ingestor(store, { ...config.media }, { guiaUrl: config.misterLuks.guiaUrl, webUrl: config.misterLuks.webUrl, joins, clasificar }, log);
+// …y conversa cuando ni las reglas ni la clasificación lo entienden (MISTER_CONVERSA=false lo apaga)
+const conversar = config.ollama?.conversar
+  ? conversadorOllama({ baseUrl: config.ollama.baseUrl, model: config.ollama.model, timeoutMs: config.ollama.chatTimeoutMs }, log)
+  : null;
+const ingestor = new Ingestor(
+  store,
+  { ...config.media },
+  { guiaUrl: config.misterLuks.guiaUrl, webUrl: config.misterLuks.webUrl, joins, clasificar, conversar },
+  log,
+);
 const manager = new SessionManager(
   store,
   (session, handlers) => new BaileysConnector(session, handlers, { store, cipher, log }),

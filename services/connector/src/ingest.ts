@@ -1,4 +1,4 @@
-import { busquedaDe, respuestaBusqueda } from './buscar.js';
+import { busquedaDe, busquedaDePalabras, respuestaBusqueda } from './buscar.js';
 import {
   avisoAlAcreedor,
   type BorradorCobro,
@@ -20,6 +20,7 @@ import {
 } from './chepito.js';
 import { mediosDePago } from './cobros.js';
 import type { GroupInfo, GroupMember, IncomingMessage, MessagingConnector, SessionInfo } from './connector.js';
+import type { Conversador, Herramientas } from './conversa.js';
 import { contestarEliminar, esEliminar } from './eliminar.js';
 import {
   CUENTA_CON_MISTER_LUKS,
@@ -41,7 +42,7 @@ import { antesDeLaFirma, type Numeros, PREGUNTAS, PRIVADAS, PRIVADO, primerNombr
 import type { Clasificador } from './qwen.js';
 import { contestarDecision, leerDecision } from './reabrir.js';
 import type { RateLimiter } from './replies.js';
-import type { BusquedaGastos, ChepitoRespuesta, GastoPorAbrir, OutboxItem, PorAbrirEnEspera, Store } from './store.js';
+import type { BusquedaGastos, ChepitoRespuesta, GastoPorAbrir, NumerosDeCuenta, OutboxItem, PorAbrirEnEspera, Store } from './store.js';
 import {
   aMisterLuks,
   canalDe,
@@ -91,6 +92,7 @@ export type Outcome =
   | `pregunta:${string}`
   | `suyo:${string}`
   | `buscar:${string}`
+  | `conversa:${string}`
   | `pago:${string}`
   | `items:${string}`
   | `reabrir:${string}`
@@ -117,6 +119,8 @@ export interface MisterLuksOptions {
   joins: RateLimiter;
   /** Qwen, para las preguntas que las reglas no entienden (sin Ollama, no hay) */
   clasificar?: Clasificador | null;
+  /** Qwen conversando con herramientas, cuando ni así se entiende (sin Ollama, no hay) */
+  conversar?: Conversador | null;
 }
 
 const mes = (d: Date) => d.toISOString().slice(0, 7);
@@ -548,6 +552,13 @@ export class Ingestor {
     // Nada queda sin respuesta (la primera vez ya salió la bienvenida)
     if (primeraVez) return 'bienvenida';
     const gracias = esAgradecimiento(m.text);
+    if (!gracias && m.text) {
+      const charla = await this.#conversar(m, m.text, idioma, null);
+      if (charla) {
+        await this.#encolar([{ chat_jid: m.chatId, reason: 'answer', body: charla, dedupe_key: `answer:${m.chatId}:${m.messageId}` }]);
+        return 'conversa:privado';
+      }
+    }
     await this.#encolar([
       {
         chat_jid: m.chatId,
@@ -1177,6 +1188,11 @@ export class Ingestor {
     if (!intencion && !saludo) {
       // Lo que no se entiende solo se contesta si pregunta algo (un «gracias» no), y como mucho cada 10 minutos
       if (primeraVez || !pareceUnaPregunta(texto)) return null;
+      const charla = await this.#conversar(m, texto, idioma, null);
+      if (charla) {
+        await responder(charla);
+        return 'conversa:privado';
+      }
       await responder(PRIVADO.noEntendi(idioma), `no_entendi:${tramo(m.sentAt, 10)}`);
       return 'suyo:no_entendi';
     }
@@ -1264,6 +1280,25 @@ export class Ingestor {
   }
 
   /**
+   * Qwen conversa cuando las reglas no entienden lo que le escriben: busca gastos
+   * y lee las cuentas (por privado, las suyas; en un grupo, la del grupo) y
+   * responde con esos datos. null si no hay Ollama o no pudo (sigue el «no te entendí»).
+   */
+  async #conversar(m: IncomingMessage, texto: string, idioma: Idioma, delGrupo: NumerosDeCuenta | null): Promise<string | null> {
+    if (!this.mister.conversar) return null;
+    const herramientas: Herramientas = {
+      buscarGastos: async (palabras) => {
+        const b = busquedaDePalabras(palabras);
+        return b ? this.store.buscarGastos(m.chatId, m.sender, b.grupos, b.categorias, b.categoriaBasta) : null;
+      },
+      cuentas: async () => (delGrupo ? [delGrupo] : (await this.store.misCuentas(m.chatId, m.sender)).cuentas),
+    };
+    const charla = await this.mister.conversar(texto, primerNombre(m.sender.name), idioma, herramientas);
+    if (charla) this.log.info({ chat: maskWaId(m.chatId) }, 'Mister Luks conversó');
+    return charla;
+  }
+
+  /**
    * Le preguntan algo a Mister Luks (fase 7): «cuánto llevamos», «quién le debe
    * a quién», «cuánto debo», «mis gastos», «privado» o «aquí», «no me cuentes».
    * Los números salen de la base. Lo del grupo se responde en el grupo; lo de
@@ -1304,7 +1339,11 @@ export class Ingestor {
     };
     let outcome: Outcome = `pregunta:${intencion ?? 'no_entendi'}`;
 
-    if (!intencion) {
+    const charla = !intencion && enGrupo ? await this.#conversar(m, texto, idioma, d.ok ? d : null) : null;
+    if (charla) {
+      decir(charla);
+      outcome = 'conversa:grupo';
+    } else if (!intencion) {
       // Como mucho una vez cada 10 minutos por grupo
       decir(PREGUNTAS.noEntendi(idioma), undefined, `no_entendi:${tramo(m.sentAt, 10)}`);
     } else if (!d.ok) {

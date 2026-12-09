@@ -46,7 +46,8 @@ export interface Config {
     joinsPerHourPerSender: number;
   };
   /** Qwen en Ollama (el del worker), solo para clasificar las preguntas que las reglas no entienden; null: sin Qwen */
-  ollama: { baseUrl: string; model: string; timeoutMs: number } | null;
+  /** chatTimeoutMs: para conversar (con herramientas tarda más que clasificar) */
+  ollama: { baseUrl: string; model: string; timeoutMs: number; chatTimeoutMs: number; conversar: boolean } | null;
   /** La cola está atascada si lo más viejo lleva más que esto (segundos) */
   queueStaleAfterS: number;
 }
@@ -124,6 +125,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           baseUrl: env.OLLAMA_BASE_URL.trim().replace(/\/+$/, ''),
           model: env.OLLAMA_MODEL?.trim() || 'qwen2.5:7b',
           timeoutMs: int(env, 'OLLAMA_TIMEOUT_S', 20) * 1000,
+          chatTimeoutMs: int(env, 'OLLAMA_CHAT_TIMEOUT_S', 60) * 1000,
+          conversar: env.MISTER_CONVERSA?.trim() !== 'false',
         }
       : null,
   };

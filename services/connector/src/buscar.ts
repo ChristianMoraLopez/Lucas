@@ -129,22 +129,32 @@ export function busquedaDe(texto: string | null | undefined): Busqueda | null {
     if (!m) continue;
     const palabras = m[1].split(' ').filter((p) => p.length >= 3 && !RELLENO.has(p));
     if (!palabras.length || palabras.length > 6) return null;
-    const grupos: string[][] = [];
-    const categorias = new Set<string>();
-    let todasCategoria = true;
-    for (const p of palabras) {
-      const categoria = CATEGORIAS.find((c) => raiz(plano(c)) === raiz(p));
-      const parecida = PARECIDAS.find(([re]) => re.test(p));
-      if (categoria) categorias.add(categoria);
-      if (parecida?.[2]) categorias.add(parecida[2]);
-      if (!categoria && !parecida?.[2]) todasCategoria = false;
-      grupos.push([...new Set([raiz(p), ...(parecida?.[1] ?? [])])]);
-    }
     // «¿Cuánto hemos gastado en el paseo?» es el total de siempre: «cuánto… en X» busca solo si X se reconoce
     if (modo === 'cuanto' && !palabras.some((p) => PARECIDAS.some(([re]) => re.test(p)) || CATEGORIAS.some((c) => raiz(plano(c)) === raiz(p)))) return null;
-    return { modo, que: palabras.join(' '), grupos, categorias: [...categorias], categoriaBasta: todasCategoria };
+    return busquedaDePalabras(palabras, modo);
   }
   return null;
+}
+
+/** Lo que buscan, dicho en palabras sueltas («comida», «perro»): cada una con sus parecidas y las categorías que se adivinan */
+export function busquedaDePalabras(lista: string[], modo: ModoBusqueda = 'dias'): Busqueda | null {
+  const palabras = lista
+    .flatMap((x) => plano(x).split(' '))
+    .filter((p) => p.length >= 3 && !RELLENO.has(p))
+    .slice(0, 6);
+  if (!palabras.length) return null;
+  const grupos: string[][] = [];
+  const categorias = new Set<string>();
+  let todasCategoria = true;
+  for (const p of palabras) {
+    const categoria = CATEGORIAS.find((c) => raiz(plano(c)) === raiz(p));
+    const parecida = PARECIDAS.find(([re]) => re.test(p));
+    if (categoria) categorias.add(categoria);
+    if (parecida?.[2]) categorias.add(parecida[2]);
+    if (!categoria && !parecida?.[2]) todasCategoria = false;
+    grupos.push([...new Set([raiz(p), ...(parecida?.[1] ?? [])])]);
+  }
+  return { modo, que: palabras.join(' '), grupos, categorias: [...categorias], categoriaBasta: todasCategoria };
 }
 
 const FIRMA: Record<Idioma, string> = { es: '📊 Más detalle en mrluks.com', en: '📊 More detail at mrluks.com' };
