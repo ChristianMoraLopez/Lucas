@@ -124,8 +124,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ? {
           baseUrl: env.OLLAMA_BASE_URL.trim().replace(/\/+$/, ''),
           model: env.OLLAMA_MODEL?.trim() || 'qwen2.5:7b',
-          timeoutMs: int(env, 'OLLAMA_TIMEOUT_S', 20) * 1000,
-          chatTimeoutMs: int(env, 'OLLAMA_CHAT_TIMEOUT_S', 60) * 1000,
+          // En el servidor de 2 núcleos, Qwen 7B lee las instrucciones a ~10 palabras por segundo
+          // cuando el worker acaba de usarlo con otro texto: clasificar toma ~30 s y conversar hasta ~80 s
+          timeoutMs: int(env, 'OLLAMA_TIMEOUT_S', 45) * 1000,
+          chatTimeoutMs: int(env, 'OLLAMA_CHAT_TIMEOUT_S', 150) * 1000,
           conversar: env.MISTER_CONVERSA?.trim() !== 'false',
         }
       : null,

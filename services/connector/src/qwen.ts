@@ -8,6 +8,12 @@ import { INTENCIONES, type Intencion } from './text.js';
 /** Clasifica lo que le dicen a Mister Luks (sin su nombre ni la mención) */
 export type Clasificador = (texto: string) => Promise<Intencion | null>;
 
+/* Qwen se queda cargado para siempre (cargar el 7B en el servidor de 2 núcleos
+   toma ~100 s) y con el mismo contexto que pide el worker (OLLAMA_NUM_CTX):
+   si un pedido llega con otro tamaño de contexto, Ollama vuelve a cargar el modelo. */
+export const OLLAMA_SIEMPRE_CARGADO = { keep_alive: -1 } as const;
+export const OLLAMA_SIEMPRE_CARGADO_OPCIONES = { num_ctx: 4096 } as const;
+
 export interface OllamaOptions {
   baseUrl: string;
   model: string;
@@ -39,9 +45,9 @@ export function clasificadorOllama(o: OllamaOptions, log: Logger): Clasificador 
         body: JSON.stringify({
           model: o.model,
           stream: false,
-          keep_alive: '30m',
+          ...OLLAMA_SIEMPRE_CARGADO,
           format: { type: 'object', properties: { intencion: { type: 'string', enum: [...INTENCIONES, 'ninguna'] } }, required: ['intencion'] },
-          options: { temperature: 0, num_predict: 24 },
+          options: { ...OLLAMA_SIEMPRE_CARGADO_OPCIONES, temperature: 0, num_predict: 24 },
           messages: [
             { role: 'system', content: INSTRUCCIONES },
             { role: 'user', content: t },

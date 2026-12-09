@@ -52,7 +52,9 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen2.5:7b"
     ollama_timeout_s: float = 300.0
     ollama_num_ctx: int = 4096
-    ollama_keep_alive: str = "30m"
+    # Negativo = para siempre: cargar el 7B en el servidor de 2 núcleos toma ~100 s, y el
+    # connector usa el mismo modelo para Mister Luks
+    ollama_keep_alive: str = "-1m"
 
     # OCR
     ocr_threads: int = 0  # 0 = los que tenga la máquina

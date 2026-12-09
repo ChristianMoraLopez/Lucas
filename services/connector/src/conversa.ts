@@ -1,5 +1,6 @@
 import type { Logger } from './log.js';
 import { type Deuda, deudasDe, type Numeros } from './preguntas.js';
+import { OLLAMA_SIEMPRE_CARGADO, OLLAMA_SIEMPRE_CARGADO_OPCIONES } from './qwen.js';
 import type { BusquedaGastos, NumerosDeCuenta } from './store.js';
 import { formatCOP, type Idioma, type Moneda } from './text.js';
 
@@ -148,9 +149,9 @@ export function conversadorOllama(o: OllamaChatOptions, log: Logger): Conversado
           body: JSON.stringify({
             model: o.model,
             stream: false,
-            keep_alive: '30m',
+            ...OLLAMA_SIEMPRE_CARGADO,
             tools: HERRAMIENTAS,
-            options: { temperature: 0.2, num_predict: 320 },
+            options: { ...OLLAMA_SIEMPRE_CARGADO_OPCIONES, temperature: 0.2, num_predict: 320 },
             messages: mensajes,
           }),
         });
