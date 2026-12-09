@@ -45,10 +45,12 @@ const INSTRUCCIONES = `Clasificas mensajes que la gente le escribe a Mister Luks
 - ya_pague: avisa que ya le pagó, transfirió o consignó a alguien lo que le debía de las cuentas (aunque lo diga con cariño o emojis: «ya pagué mi amor ❤️», «ahí te mandé lo tuyo»)
 - privado: quiere que le respondan por privado
 - aqui: quiere que le respondan en el grupo
-- no_me_cuentes: no quiere que le anoten más lo que mande
-- cuentame: quiere que le vuelvan a anotar lo que mande
-- ninguna: cualquier otra cosa (un saludo, una broma, un gasto)
+- no_me_cuentes: pide que ya no le anoten lo que mande («no me anotes más», «sácame de las cuentas»)
+- cuentame: pide que lo vuelvan a anotar después de haber pedido que no («vuelve a anotarme», «ya puedes contar lo mío otra vez»). Decir «cuéntame» o «explícame» algo NO es esto.
+- ninguna: cualquier otra cosa: un saludo, una broma, un gasto, o una pregunta de cómo funciona Luks o cómo hacer algo («¿me explicas cómo dividir?», «¿cómo anoto lo del mercado?»)
 Los mensajes pueden estar en español o en inglés.`;
+
+const PIDE_EXPLICACION = /\b(c[oó]mo|qu[eé]|cu[aá]l|cu[aá]ndo|d[oó]nde|por\s*qu[eé]|expl[ií]ca)|\?/i;
 
 export function clasificadorOllama(o: OllamaOptions, log: Logger): Clasificador {
   return async (texto) => {
@@ -74,6 +76,8 @@ export function clasificadorOllama(o: OllamaOptions, log: Logger): Clasificador 
       if (!r.ok) throw new Error(`Ollama respondió ${r.status}`);
       const body = (await r.json()) as { message?: { content?: string } };
       const v = (JSON.parse(body.message?.content ?? '{}') as { intencion?: string }).intencion;
+      // «Cuéntame cómo anoto…» pide una explicación, no que lo vuelvan a anotar (Qwen se va por la palabra)
+      if (v === 'cuentame' && PIDE_EXPLICACION.test(t)) return null;
       return INTENCIONES.find((i) => i === v) ?? null;
     } catch (e) {
       log.warn({ err: (e as Error).message }, 'Qwen no clasificó la pregunta');

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { IncomingMessage } from '../src/connector.js';
 import { type Conversador, conversadorOllama, type Herramientas, montosVerificados } from '../src/conversa.js';
 import { Ingestor } from '../src/ingest.js';
-import { precargarOllama } from '../src/qwen.js';
+import { clasificadorOllama, precargarOllama } from '../src/qwen.js';
 import { RateLimiter } from '../src/replies.js';
 import type { BusquedaGastos } from '../src/store.js';
 import { contador, FakeConnector, FakeStore, GRUPO, grupo, silentLog } from './fakes.js';
@@ -111,6 +111,14 @@ describe('conversar con herramientas', () => {
     expect(rutas).toEqual(['/api/generate']);
     expect(pedidos[0]).toMatchObject({ model: 'qwen2.5:7b', keep_alive: -1, options: { num_ctx: 4096 } });
     await expect(precargarOllama({ baseUrl: 'http://127.0.0.1:9', model: 'qwen2.5:7b' }, silentLog, 2000)).resolves.toBeUndefined();
+  });
+
+  it('«cuéntame cómo…» no es pedir que lo vuelvan a anotar, aunque Qwen diga cuentame', async () => {
+    const clasificar = clasificadorOllama({ baseUrl: url, model: 'qwen2.5:7b', timeoutMs: 5000 }, silentLog);
+    respuestas = [{ content: '{"intencion":"cuentame"}' }, { content: '{"intencion":"cuentame"}' }];
+    expect(await clasificar('cuéntame cómo anoto lo del mercado')).toBeNull();
+    expect(await clasificar('vuelve a anotarme porfa')).toBe('cuentame');
+    expect(pedidos[0]).toMatchObject({ keep_alive: -1, options: { num_ctx: 4096 } });
   });
 
   it('si Ollama no está, nada (sigue el «no te entendí»)', async () => {
