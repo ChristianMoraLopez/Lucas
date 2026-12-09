@@ -106,6 +106,8 @@ export interface BorradorCobro {
 /** ¿Está pidiendo un cobro? */
 export function esPedidoDeCobro(texto: string | null | undefined): boolean {
   const t = plano(texto ?? '');
+  // «¿quién me debe?», «cuánto me deben»: pregunta por sus cuentas, no pide cobrarle a alguien
+  if (/\b(?:quien(?:es)?|cuanto|cuanta|que|who|how much)\s+(?:(?:\S+\s+){0,2})?(?:me debe|me deben|owes me)\b/.test(t)) return false;
   return (
     /(?:^|\s)(?:me debe|me deben|me quedo debiendo|me quedaron debiendo|owes me)(?:\s|$)/.test(t) ||
     /^(?:(?:hola |oye |mr |mister )*luks )?(?:cobrale|cobrarle|cobra a|chepito|collect from)\b/.test(t)

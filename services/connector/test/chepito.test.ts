@@ -73,6 +73,12 @@ describe('lo que dice quien pide el cobro', () => {
     expect(leerCobro('cóbrale a Pedro 30 lucas del almuerzo')).toEqual({ nombre: 'Pedro', monto: 30000, concepto: 'almuerzo' });
     expect(esPedidoDeCobro('taxi 45 lucas')).toBe(false);
     expect(esPedidoDeCobro('¿cuánto debo?')).toBe(false);
+    // Preguntar quién le debe no es pedir un cobro
+    expect(esPedidoDeCobro('oye cuánto llevamos gastado en comida este mes y quién me debe')).toBe(false);
+    expect(esPedidoDeCobro('¿quién me debe?')).toBe(false);
+    expect(esPedidoDeCobro('cuánto me deben')).toBe(false);
+    expect(esPedidoDeCobro('who owes me?')).toBe(false);
+    expect(esPedidoDeCobro('Mafe me debe 30 lucas del taxi')).toBe(true);
   });
 
   it('la tarjeta de contacto: el nombre y el número de WhatsApp', () => {
@@ -222,6 +228,21 @@ describe('pedir un cobro por privado', () => {
     expect(await ing.onMessage(contador, wa, dice('Nequi 300 123 4567'))).toBe('chepito:pago_guardado');
     expect(store.pagosGuardados).toEqual([{ nequi: '3001234567' }]);
     expect(ultimo()).toBe('💳 Guardado en tu perfil: Nequi *300 123 4567*. Se lo mando a Juan para que te pague.');
+  });
+
+  it('«¿quién me debe?» no arranca a Chepito', async () => {
+    const r = await ing.onMessage(contador, wa, dice('oye cuánto llevamos gastado en comida este mes y quién me debe'));
+    expect(r).not.toMatch(/^chepito:/);
+    expect(bandeja(CHRISTIAN).some((o) => o.body?.includes('de eso se encarga Chepito'))).toBe(false);
+  });
+
+  it('si esperando el nombre llega una pregunta, Chepito la suelta (no repite «¿Quién te debe?»)', async () => {
+    expect(await ing.onMessage(contador, wa, dice('chepito'))).toMatch(/^chepito:/);
+    expect(ultimo()).toContain('¿Quién te debe?');
+    const r = await ing.onMessage(contador, wa, dice('Cuánto he gastado en comida este mes?'));
+    expect(r).not.toMatch(/^chepito:/);
+    // Ya no está esperando: un nombre suelto no sigue el cobro
+    expect(await ing.onMessage(contador, wa, dice('Juan'))).not.toMatch(/^chepito:/);
   });
 
   it('con solo el contacto pregunta si le cobra; «no» lo deja', async () => {

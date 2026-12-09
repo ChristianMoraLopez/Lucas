@@ -810,6 +810,18 @@ export class Ingestor {
       return this.#chepitoSiguiente(espera, idioma, responder);
     }
 
+    // Esperando el nombre, el número, el monto o el porqué, llega una pregunta u otra orden
+    // («¿cuánto he gastado en comida?»): Chepito la suelta y la contesta lo de siempre
+    if (
+      ['nombre', 'telefono', 'monto', 'concepto'].includes(espera.paso) &&
+      !m.contacto &&
+      (pareceUnaPregunta(texto) || intencionDe(texto)) &&
+      !telefonoDe(texto) &&
+      !montoDe(texto)
+    ) {
+      this.#cobros.delete(m.chatId);
+      return null;
+    }
     const b = espera.b;
     espera.hasta = ahora + CHEPITO_MS;
     if (espera.paso !== 'pago' && /^(?:no|nop|cancela(?:r|lo)?|olvidalo|dejalo|no gracias|nada|cancel)$/.test(plano(texto))) {
