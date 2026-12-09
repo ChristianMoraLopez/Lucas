@@ -9,7 +9,7 @@ import { Ingestor } from './ingest.js';
 import { preguntarItems } from './items.js';
 import { createLogger } from './log.js';
 import { SessionManager } from './manager.js';
-import { clasificadorOllama } from './qwen.js';
+import { clasificadorOllama, precargarOllama } from './qwen.js';
 import { RateLimiter, ReplyLoop } from './replies.js';
 import { SupabaseStore } from './store.js';
 import { BaileysConnector } from './whatsapp/baileys.js';
@@ -60,6 +60,8 @@ const joins = new RateLimiter({
 });
 // Qwen solo clasifica las preguntas que las reglas no entienden (los números salen de la base)
 const clasificar = config.ollama ? clasificadorOllama(config.ollama, log) : null;
+// Que Qwen ya esté en memoria cuando llegue la primera pregunta (no bloquea el arranque)
+if (config.ollama) void precargarOllama(config.ollama, log);
 // …y conversa cuando ni las reglas ni la clasificación lo entienden (MISTER_CONVERSA=false lo apaga)
 const conversar = config.ollama?.conversar
   ? conversadorOllama({ baseUrl: config.ollama.baseUrl, model: config.ollama.model, timeoutMs: config.ollama.chatTimeoutMs }, log)

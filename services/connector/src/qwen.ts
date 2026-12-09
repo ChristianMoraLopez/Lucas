@@ -14,6 +14,23 @@ export type Clasificador = (texto: string) => Promise<Intencion | null>;
 export const OLLAMA_SIEMPRE_CARGADO = { keep_alive: -1 } as const;
 export const OLLAMA_SIEMPRE_CARGADO_OPCIONES = { num_ctx: 4096 } as const;
 
+/** Sube Qwen a memoria al arrancar: si no, la primera pregunta después de actualizar el servidor
+    espera ~100 s a que cargue y se pasa del límite. Si falla, Qwen carga con la primera pregunta. */
+export async function precargarOllama(o: { baseUrl: string; model: string }, log: Logger, timeoutMs = 300_000) {
+  try {
+    const r = await fetch(`${o.baseUrl}/api/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({ model: o.model, ...OLLAMA_SIEMPRE_CARGADO, options: { ...OLLAMA_SIEMPRE_CARGADO_OPCIONES } }),
+    });
+    if (!r.ok) throw new Error(`Ollama respondió ${r.status}`);
+    log.info({ model: o.model }, 'Qwen cargado en memoria');
+  } catch (e) {
+    log.warn({ err: (e as Error).message }, 'No se pudo cargar Qwen al arrancar');
+  }
+}
+
 export interface OllamaOptions {
   baseUrl: string;
   model: string;

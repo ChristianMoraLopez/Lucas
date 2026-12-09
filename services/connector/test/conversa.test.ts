@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { IncomingMessage } from '../src/connector.js';
 import { type Conversador, conversadorOllama, type Herramientas, montosVerificados } from '../src/conversa.js';
 import { Ingestor } from '../src/ingest.js';
+import { precargarOllama } from '../src/qwen.js';
 import { RateLimiter } from '../src/replies.js';
 import type { BusquedaGastos } from '../src/store.js';
 import { contador, FakeConnector, FakeStore, GRUPO, grupo, silentLog } from './fakes.js';
@@ -23,18 +24,21 @@ describe('los montos de la respuesta', () => {
 /** Un Ollama de mentiras: responde lo que le diga cada prueba, en orden */
 let server: Server;
 let respuestas: object[];
-let pedidos: { messages: { role: string; content: string }[]; tools?: unknown[] }[];
+let pedidos: { messages: { role: string; content: string }[]; tools?: unknown[]; keep_alive?: unknown; options?: Record<string, unknown> }[];
+let rutas: string[];
 let url: string;
 
 beforeEach(async () => {
   respuestas = [];
   pedidos = [];
+  rutas = [];
   server = createServer((req, res) => {
     let body = '';
     req.on('data', (c) => {
       body += c;
     });
     req.on('end', () => {
+      rutas.push(req.url ?? '');
       pedidos.push(JSON.parse(body));
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ message: respuestas.shift() ?? { content: '' } }));
@@ -93,6 +97,20 @@ describe('conversar con herramientas', () => {
       herramientas([]),
     );
     expect(r).toBeNull();
+  });
+
+  it('pide a Ollama que Qwen se quede cargado, con el mismo contexto que el worker', async () => {
+    respuestas = [{ content: 'Hola 👋 ¿en qué te ayudo con las cuentas?' }];
+    await conversadorOllama({ baseUrl: url, model: 'qwen2.5:7b', timeoutMs: 5000 }, silentLog)('hola', 'Christian', 'es', herramientas([]));
+    expect(pedidos[0].keep_alive).toBe(-1);
+    expect(pedidos[0].options).toMatchObject({ num_ctx: 4096 });
+  });
+
+  it('al arrancar, sube Qwen a memoria; si Ollama no está, solo lo deja en el registro', async () => {
+    await precargarOllama({ baseUrl: url, model: 'qwen2.5:7b' }, silentLog);
+    expect(rutas).toEqual(['/api/generate']);
+    expect(pedidos[0]).toMatchObject({ model: 'qwen2.5:7b', keep_alive: -1, options: { num_ctx: 4096 } });
+    await expect(precargarOllama({ baseUrl: 'http://127.0.0.1:9', model: 'qwen2.5:7b' }, silentLog, 2000)).resolves.toBeUndefined();
   });
 
   it('si Ollama no está, nada (sigue el «no te entendí»)', async () => {
