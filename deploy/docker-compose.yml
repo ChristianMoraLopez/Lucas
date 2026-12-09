@@ -16,10 +16,19 @@
 
 name: luks
 
+# Los logs de cada contenedor con tope: 3 archivos de 10 MB y se borra el más
+# viejo. Sin esto Docker los guarda para siempre (docker compose logs los lee igual)
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   ollama:
     image: ollama/ollama:latest
     restart: unless-stopped
+    logging: *logs
     volumes:
       - ollama:/root/.ollama
     environment:
@@ -45,11 +54,13 @@ services:
       OLLAMA_HOST: http://ollama:11434
     entrypoint: ["sh", "-c", "ollama pull \"$${OLLAMA_MODEL:-qwen2.5:7b}\""]
     restart: "no"
+    logging: *logs
 
   worker:
     build: ../services/worker
     image: luks-worker:latest
     restart: unless-stopped
+    logging: *logs
     env_file: ../services/worker/.env
     environment:
       OLLAMA_BASE_URL: http://ollama:11434
@@ -72,6 +83,7 @@ services:
       dockerfile: services/connector/Dockerfile
     image: luks-connector:latest
     restart: unless-stopped
+    logging: *logs
     env_file: ../services/connector/.env
     environment:
       # Qwen solo clasifica las preguntas a Mister Luks que las reglas no entienden
@@ -86,6 +98,7 @@ services:
   uptime-kuma:
     image: louislam/uptime-kuma:2
     restart: unless-stopped
+    logging: *logs
     volumes:
       - kuma:/app/data
     ports:
