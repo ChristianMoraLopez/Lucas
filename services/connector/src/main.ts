@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/node';
 import { avisarChepito } from './chepito.js';
 import { avisarCobros } from './cobros.js';
 import { ConfigError, loadConfig } from './config.js';
+import { redirigirConsola } from './consola.js';
 import { conversadorOllama } from './conversa.js';
 import { SessionCipher } from './crypto.js';
 import { startHealthServer } from './health.js';
@@ -28,12 +29,18 @@ try {
 }
 
 const log = createLogger(config.logLevel);
+// Lo que las dependencias escriben con console.* va a pino sin objetos: libsignal
+// imprime ahí las sesiones de Signal enteras, con las llaves privadas
+redirigirConsola(log);
 
 if (config.sentryDsn) {
   Sentry.init({
     dsn: config.sentryDsn,
     environment: config.sentryEnvironment,
     tracesSampleRate: 0,
+    // Sin la integración Console: guardaría los argumentos de cada console.* (las
+    // sesiones de libsignal, con sus llaves) como migas de pan de cada error
+    integrations: (porDefecto) => porDefecto.filter((i) => i.name !== 'Console'),
     // Nada de lo que la gente escribe: solo el error y dónde pasó
     beforeSend(event) {
       delete event.request;

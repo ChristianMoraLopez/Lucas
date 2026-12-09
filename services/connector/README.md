@@ -88,3 +88,4 @@ Las funciones de la base que usa están en `supabase/migrations/00000000000080_w
 - De los grupos de una vinculación personal que no son de una cuenta solo se guardan el nombre y el JID: ni quiénes están ni mensajes. Al desconectar un grupo se olvidan sus integrantes (salvo que lo lea el contador).
 - Los logs y Sentry llevan ids, estados y tiempos, nunca el texto de los mensajes ni números completos (`57•••4567`).
 - Las credenciales de WhatsApp nunca quedan en claro fuera de la memoria del proceso.
+- Lo que las dependencias escriben con `console.*` pasa por pino sin objetos (`consola.ts`): libsignal imprime ahí las sesiones de Signal enteras, con sus llaves privadas. Sentry va sin la integración Console por lo mismo.
