@@ -369,3 +369,27 @@ def test_un_comprobante_que_no_cuadra_queda_por_revisar_y_avisa_que_parece_un_pa
     assert g["status"] == "pending_review"
     assert g["merchant"] == "Comprobante de transferencia"
     assert g["ai_snapshot"]["parece_pago"] is True
+
+
+def test_la_compra_con_la_tarjeta_de_nu_es_del_comercio(db, extractor, monkeypatch):
+    """«Comercio Carulla Galerias» con el NIT de Nu quedaba en Regalos: el comercio va limpio y la categoría sale de él."""
+    from lucas_worker.extract.cascade import Extraction
+    from lucas_worker.extract.rules import analyze_document
+
+    from .test_tarjeta import CARULLA
+
+    def leido(img, image_hash, caption, today):
+        return Extraction(
+            kind="photo", method="photo_ocr", text=CARULLA, quality=0.99, hints=analyze_document(CARULLA, today)
+        )
+
+    monkeypatch.setattr(extractor, "photo", leido)
+    p = procesador(db, extractor, FakeLlm(qwen_honesto))
+    mid = db.add_message("photo", file="recibo_panaderia_foto.jpg", source="whatsapp")
+    p.process(Job(id="j1", payload={"message_id": mid}))
+    (g,) = [e for e in db.expenses if e["message_id"] == mid]
+    assert g["merchant"] == "Carulla Galerias"
+    assert g["total_cop"] == 79_053
+    assert g["ai_snapshot"].get("nit") is None and not g["ai_snapshot"].get("productos")
+    assert g["items"] == []
+    assert g["category_id"] == CATEGORIAS["Mercado"]  # «carulla», aunque el comprobante diga «tarjeta»

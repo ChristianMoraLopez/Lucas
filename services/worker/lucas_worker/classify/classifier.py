@@ -55,7 +55,12 @@ class CategoryClassifier:
         memory: list[MemoryEntry],
         keyword_text: str | None = None,
         productos: dict[str, tuple[str, int]] | None = None,
+        del_banco: str | None = None,
+        comercio_primero: bool = False,
     ) -> CategoryDecision:
+        """del_banco: la categoría que le puso el banco a una compra con tarjeta (ya en las de Luks);
+        comercio_primero: un comprobante del banco, donde lo único del gasto es el nombre del comercio
+        (el resto del texto, «tarjeta», «financiera», confunde a Laya)."""
         por_id = {c.id: c for c in categories}
         por_nombre = {c.name: c for c in categories}
 
@@ -74,6 +79,17 @@ class CategoryClassifier:
         if (m := match_memory(inp.merchant, memory)) and m.entry.category_id in por_id:
             cat = por_id[m.entry.category_id]
             return CategoryDecision(cat.id, cat.name, m.confidence, "memory", m.entry.id, m.score)
+
+        # 1b. Lo que dijo el banco, o las palabras clave del nombre del comercio
+        if del_banco and del_banco in por_nombre:
+            cat = por_nombre[del_banco]
+            return CategoryDecision(cat.id, cat.name, 0.8, "banco")
+        if comercio_primero:
+            propias = [(c.name, c.description) for c in categories if c.name not in BY_NAME]
+            nombre = custom_keyword_category(inp.merchant, propias) or keyword_category(inp.merchant)
+            if nombre and nombre in por_nombre:
+                cat = por_nombre[nombre]
+                return CategoryDecision(cat.id, cat.name, 0.75, "keywords")
 
         # 2. Laya
         if self.model is not None:

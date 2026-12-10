@@ -30,6 +30,7 @@ from .extract.cascade import Extraction, Extractor
 from .extract.envios import envio_a_persona, montos_del_comprobante, parece_comprobante
 from .extract.moneda import detectar_moneda
 from .extract.numbers import fijar_moneda
+from .extract.tarjeta import compra_con_tarjeta
 from .llm.ollama import LlmError, ReceiptLlm
 from .llm.schema import ReceiptExtraction
 from .luks import es_imagen_de_luks, es_mensaje_de_luks
@@ -37,6 +38,7 @@ from .observability import stage
 from .payer import Person, resolve_payer, resolve_split
 from .supabase import Database, SupabaseError
 from .validate import AccountWindow, Draft, reconcile
+from .validate import _bonito as bonito
 
 log = logging.getLogger(__name__)
 
@@ -336,6 +338,20 @@ class MessageProcessor:
             draft.notes.append("Parece un comprobante de transferencia: si es un pago entre ustedes, no es un gasto")
             if not draft.merchant or draft.merchant.lower().startswith("comprobante"):
                 draft.merchant = "Comprobante de transferencia"
+        # Una compra con la tarjeta (Nu): el comercio es el que dice el banco, sin «Comercio», y
+        # ni el NIT (es el de Nu) ni las líneas del comprobante son del gasto
+        tarjeta = compra_con_tarjeta(ex.text) if kind != "text" and not parece_pago else None
+        if tarjeta:
+            draft.merchant = bonito(tarjeta.comercio)
+            draft.confidence["merchant"] = max(draft.confidence.get("merchant", 0), 0.9)
+            draft.sources["merchant"] = "comprobante"
+            if tarjeta.valor and draft.total_cop != tarjeta.valor:
+                draft.total_cop = tarjeta.valor
+                draft.confidence["total"] = 0.95
+                draft.sources["total"] = "comprobante"
+            draft.nit = None
+            draft.productos = []
+            draft.items = []
         conversion = self._convertir(draft, moneda, cuenta, today, job) if moneda != cuenta else {}
 
         # 4. Pagador y división
@@ -351,12 +367,14 @@ class MessageProcessor:
                     description_en=draft.description_en,
                     message_text=msg.get("text_body"),
                     items=draft.productos or [i.name for i in draft.items],
-                    document_text=ex.text if kind != "text" else None,
+                    document_text=ex.text if kind != "text" and not tarjeta else None,
                 ),
                 categories,
                 memory,
-                keyword_text=ex.text[:600],
+                keyword_text=draft.merchant if tarjeta else ex.text[:600],
                 productos=self._productos_conocidos(account_id) if draft.productos else None,
+                del_banco=tarjeta.categoria if tarjeta else None,
+                comercio_primero=tarjeta is not None,
             )
         if decision.source == "memory" and (m := match_memory(draft.merchant, memory)) and m.exact:
             draft.confidence["merchant"] = max(draft.confidence["merchant"], 0.95)  # un comercio conocido
