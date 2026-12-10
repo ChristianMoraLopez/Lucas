@@ -214,3 +214,19 @@ export function BotonExcel({ href, nombre }: { href: string; nombre: string }) {
     </a>
   );
 }
+
+/** «▲ 20 %» (se gastó más: en rojo) o «▼ 12 %» (menos: en verde), con el texto de contra qué */
+export function Cambio({ cambio, texto, corto = false }: { cambio: number; texto?: string; corto?: boolean }) {
+  const t = useT();
+  const pct = Math.round(Math.abs(cambio) * 100);
+  const sube = cambio > 0;
+  const igual = pct === 0;
+  const flecha = igual ? '=' : sube ? '▲' : '▼';
+  const etiqueta = igual ? t('igual') : sube ? t('{n} % más', { n: pct }) : t('{n} % menos', { n: pct });
+  return (
+    <span className={`gs-cambio${igual ? '' : sube ? ' gs-cambio--sube' : ' gs-cambio--baja'}${corto ? ' gs-cambio--corto' : ''}`} title={texto}>
+      <b aria-hidden="true">{flecha}</b> {corto ? `${pct > 999 ? '999+' : pct} %` : etiqueta}
+      {!corto && texto ? <span className="gs-cambio__vs"> {texto}</span> : null}
+    </span>
+  );
+}

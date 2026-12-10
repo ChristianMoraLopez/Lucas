@@ -8148,3 +8148,90 @@ a.gr-fila:focus-visible {
   font-weight: 700;
   color: var(--verde);
 }
+
+/* Gastos de la casa: cómo va el mes (contra el anterior, a dónde llega, dónde se fue más) */
+.gs-cambio {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gs-cambio__vs {
+  font-weight: 400;
+  white-space: normal;
+}
+.gs-cambio--sube {
+  color: var(--coral-texto);
+}
+.gs-cambio--baja {
+  color: var(--verde);
+}
+.gs-cambio--corto {
+  font-size: 12px;
+}
+/* En el billete el color de fondo ya es el del tono: la flecha dice si subió */
+.lu-bill .gs-cambio {
+  color: inherit;
+  flex-wrap: wrap;
+}
+.gs-mes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.gs-mes__dato,
+.gs-mes__donde {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--borde);
+  border-radius: var(--radius-lg, 16px);
+  background: var(--superficie);
+  min-width: 0;
+}
+.gs-mes__dato strong {
+  font-size: 22px;
+  line-height: 1.2;
+}
+.gs-mes__donde {
+  grid-column: 1 / -1;
+}
+.gs-mes__lista {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.gs-mes__item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.gs-mes__link {
+  color: var(--tinta);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.gs-mes__link:hover {
+  text-decoration: underline;
+}
+.gs-mes__monto {
+  margin-left: auto;
+  font-weight: 700;
+  padding-left: var(--space-2);
+}
+@media (min-width: 720px) {
+  .gs-mes {
+    grid-template-columns: 1fr 1fr 2fr;
+  }
+  .gs-mes__donde {
+    grid-column: auto;
+  }
+}

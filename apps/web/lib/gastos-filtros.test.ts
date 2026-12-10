@@ -76,3 +76,17 @@ describe('los filtros sobre la consulta', () => {
     expect(aParams(leerFiltros({ q: 'uber', orden: 'recientes', ver: 'pendientes' }), { mes: '2026-10' }).toString()).toBe('q=uber&mes=2026-10&ver=pendientes');
   });
 });
+
+describe('la casa abre en el mes de hoy', () => {
+  it('sin ?mes, el de hoy; «todos», todos; y los enlaces lo dicen', () => {
+    const hoy = leerFiltros({}, 'COP', '2026-12');
+    expect(hoy.mes).toBe('2026-12');
+    expect(aParams(hoy).get('mes')).toBe('2026-12');
+    const todos = leerFiltros({ mes: 'todos' }, 'COP', '2026-12');
+    expect(todos.mes).toBeNull();
+    expect(aParams(todos).get('mes')).toBe('todos');
+    expect(leerFiltros({ mes: '2026-10' }, 'COP', '2026-12').mes).toBe('2026-10');
+    // Un paseo sigue en todos sin decir nada
+    expect(aParams(leerFiltros({})).get('mes')).toBeNull();
+  });
+});

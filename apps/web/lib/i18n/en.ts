@@ -2210,4 +2210,18 @@ export const EN: Record<string, string> = {
   'Quien administra la cuenta todavía no ha puesto el presupuesto del mes.': 'Whoever manages the account hasn’t set this month’s budget yet.',
 
   // ⟨más⟩
+  'vs. {mes} a esta fecha ({monto})': 'vs. {mes} by this date ({monto})',
+  'vs. {mes} ({monto})': 'vs. {mes} ({monto})',
+  'Cómo va el mes': 'How the month is going',
+  'Por día': 'Per day',
+  'en {n} días': 'over {n} days',
+  'A este ritmo cierra en': 'At this pace it ends at',
+  '{mes} cerró en {monto}': '{mes} ended at {monto}',
+  'quedan {n} días': '{n} days left',
+  'El mes anterior': 'Last month',
+  '¿Dónde se fue más?': 'Where did most go?',
+  '{n} veces': '{n} times',
+  igual: 'same',
+  '{n} % más': '{n}% more',
+  '{n} % menos': '{n}% less',
 };

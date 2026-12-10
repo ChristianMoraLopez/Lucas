@@ -20,6 +20,8 @@ export interface FiltrosGastos {
   quien: string | null;
   /** «2026-09» o null (todos los meses) */
   mes: string | null;
+  /** El mes con el que abre (en la casa, el de hoy): sin ?mes se ve ese; «?mes=todos», todos */
+  mesPorDefecto?: string | null;
   soloPendientes: boolean;
   orden: Orden;
 }
@@ -60,9 +62,10 @@ export function montoBuscado(texto: string, moneda: Moneda = 'COP'): number | nu
   return Math.round(n * por * 10 ** DECIMALES[moneda]);
 }
 
-export function leerFiltros(sp: Params, moneda: Moneda = 'COP'): FiltrosGastos {
+export function leerFiltros(sp: Params, moneda: Moneda = 'COP', mesPorDefecto: string | null = null): FiltrosGastos {
   const q = (leer(sp, 'q') ?? '').trim().slice(0, 60);
-  const mes = leer(sp, 'mes');
+  const dicho = leer(sp, 'mes');
+  const mes = dicho === 'todos' ? null : (dicho ?? mesPorDefecto);
   const orden = leer(sp, 'orden') as Orden;
   return {
     q,
@@ -71,6 +74,7 @@ export function leerFiltros(sp: Params, moneda: Moneda = 'COP'): FiltrosGastos {
     cat: uuidOrNull(leer(sp, 'cat')),
     quien: uuidOrNull(leer(sp, 'quien')),
     mes: mes && /^\d{4}-(0[1-9]|1[0-2])$/.test(mes) ? mes : null,
+    mesPorDefecto,
     soloPendientes: leer(sp, 'ver') === 'pendientes',
     orden: ORDENES.includes(orden) ? orden : 'recientes',
   };
@@ -82,7 +86,8 @@ export function aParams(f: FiltrosGastos, cambios: Record<string, string | null>
     q: f.q,
     cat: f.cat,
     quien: f.quien,
-    mes: f.mes,
+    // En la casa, «todos los meses» se dice (sin ?mes abre en el de hoy)
+    mes: f.mes ?? (f.mesPorDefecto ? 'todos' : null),
     ver: f.soloPendientes ? 'pendientes' : null,
     orden: f.orden === 'recientes' ? null : f.orden,
     ...cambios,

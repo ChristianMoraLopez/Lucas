@@ -6,11 +6,12 @@ import { Amount, Avatar, BillCard, CategoryTag, LottieSlot, Sticker } from '@/co
 import { formatRecent, monthName, todayInBogota } from '@/lib/dates';
 import { aParams, aplicarFiltros, filtrando, leerFiltros, MARGEN, ordenarPorCercania, porCercania, porValor } from '@/lib/gastos-filtros';
 import { getT } from '@/lib/i18n/server';
+import { elMes } from '@/lib/mes-de-gastos';
 import { conCodigo, DECIMALES, dinero, esMoneda, esMonedaRecibo } from '@/lib/moneda';
 import { asTone, plural } from '@/lib/types';
 import { requireUser } from '@/utils/supabase/server';
 import { GastosFiltros } from './filtros';
-import { BotonExcel, MesesBarras, MesPlegable, Reparto } from './vistas';
+import { BotonExcel, Cambio, MesesBarras, MesPlegable, Reparto } from './vistas';
 
 interface Row {
   id: string;
@@ -41,12 +42,20 @@ export default async function GastosPage({ params, searchParams }: PageProps<'/c
     supabase.from('accounts').select('id, name, type, currency').eq('id', accountId).maybeSingle(),
     supabase.from('categories').select('id, name, letter, tone').eq('account_id', accountId).order('name'),
     supabase.from('people').select('id, display_name').eq('account_id', accountId).order('display_name'),
-    supabase.from('expenses').select('expense_date, total_cop').eq('account_id', accountId).order('expense_date', { ascending: false }).limit(5000),
+    supabase
+      .from('expenses')
+      .select('expense_date, total_cop, category_id, merchant')
+      .eq('account_id', accountId)
+      .order('expense_date', { ascending: false })
+      .limit(5000),
   ]);
   if (!account) notFound();
   const moneda = esMoneda(account.currency) ? account.currency : 'COP';
   // En la moneda de la cuenta: «105 mil» busca gastos de más o menos $105.000
-  const f = leerFiltros(sp, moneda);
+  // En la casa se abre en el mes de hoy (lo que importa es cómo va el mes); «Todos» sigue a un toque
+  const hoy = todayInBogota();
+  const hogar = account.type === 'hogar';
+  const f = leerFiltros(sp, moneda, hogar ? hoy.slice(0, 7) : null);
   const { q, busqueda, cat, quien, mes, soloPendientes, orden } = f;
   const mesLargo = (m: string) => monthName(`${m}-01`, t.idioma);
   // Cada mes con cuántos gastos y cuánto (de toda la cuenta): los botones de arriba
@@ -89,7 +98,6 @@ export default async function GastosPage({ params, searchParams }: PageProps<'/c
           : `${mesLargo(k)} ${k.slice(0, 4)}`;
   // Así no es una lista infinita: en «Todos» cada mes se pliega y solo el más reciente queda abierto
   const abierto = (i: number) => i === 0 || Boolean(mes) || porValor(f) || porCercania(f) || filtrando(f);
-  const hoy = todayInBogota();
   const anio = hoy.slice(0, 4);
   const base = `/c/${accountId}/gastos`;
   const conFiltros = (o: Record<string, string | null>) => {
@@ -124,6 +132,22 @@ export default async function GastosPage({ params, searchParams }: PageProps<'/c
   ].sort((a, b) => b[1].total - a[1].total);
 
   const periodo = mes ? `${mesLargo(mes)} ${mes.slice(0, 4)}` : t('Todos los meses');
+  // Cómo va el mes (en la casa, viendo un mes sin otros filtros): contra el anterior, a dónde llega y dónde se fue más
+  const delMes =
+    hogar && mes && !filtrando(f) && !soloPendientes
+      ? elMes(
+          (fechas ?? []).map((x) => ({
+            fecha: x.expense_date as string,
+            total: Number(x.total_cop),
+            categoria: (x.category_id as string | null) ?? null,
+            comercio: (x.merchant as string) ?? '',
+          })),
+          mes,
+          hoy,
+        )
+      : null;
+  const antes = delMes ? delMes.categorias.reduce((m, c) => m.set(c.categoria, c.anterior), new Map<string, number>()) : null;
+  const mesAntes = delMes ? (t.idioma === 'en' ? mesLargo(delMes.anterior.mes) : mesLargo(delMes.anterior.mes).toLowerCase()) : '';
   const nombreExcel = `Luks - ${account.name} - ${mes ? periodo : t('Todos los gastos')}.xlsx`.replace(/[\\/:*?"<>|]/g, '');
 
   return (
@@ -151,7 +175,22 @@ export default async function GastosPage({ params, searchParams }: PageProps<'/c
         denom={rows.length === 1 ? t('1 GASTO') : t('{n} GASTOS', { n: rows.length })}
         roll
       >
-        <span>{rows.length ? t('promedio {monto}', { monto: fmt(Math.round(suma / rows.length)) }) : t('Nada por aquí todavía')}</span>
+        <span>
+          {delMes && delMes.cambio !== null ? (
+            <Cambio
+              cambio={delMes.cambio}
+              texto={
+                delMes.anterior.alMismoDia !== null
+                  ? t('vs. {mes} a esta fecha ({monto})', { mes: mesAntes, monto: fmt(delMes.anterior.alMismoDia) })
+                  : t('vs. {mes} ({monto})', { mes: mesAntes, monto: fmt(delMes.anterior.total) })
+              }
+            />
+          ) : rows.length ? (
+            t('promedio {monto}', { monto: fmt(Math.round(suma / rows.length)) })
+          ) : (
+            t('Nada por aquí todavía')
+          )}
+        </span>
         {pendientes > 0 && !soloPendientes ? (
           <Link href={conFiltros({ ver: 'pendientes' })} scroll={false} className="gs-bill-pend" aria-label={t('Ver los {n} por revisar', { n: pendientes })}>
             <Sticker tone="revisar" size="sm" rotate={-6} sub={String(pendientes)} />
@@ -164,7 +203,7 @@ export default async function GastosPage({ params, searchParams }: PageProps<'/c
           tono={tono}
           actual={mes}
           todos={{
-            href: conFiltros({ mes: null }),
+            href: conFiltros({ mes: hogar ? 'todos' : null }),
             label: t('Todos'),
             detalle: plural(
               meses.reduce((s, [, x]) => s + x.n, 0),
@@ -183,12 +222,55 @@ export default async function GastosPage({ params, searchParams }: PageProps<'/c
         />
       )}
 
+      {delMes && delMes.n > 0 && (
+        <section className="gs-mes" aria-label={t('Cómo va el mes')}>
+          <div className="gs-mes__dato">
+            <span className="lu-small lu-muted">{t('Por día')}</span>
+            <strong className="lu-num">{fmt(delMes.porDia)}</strong>
+            <span className="lu-small lu-muted">{t('en {n} días', { n: delMes.dias })}</span>
+          </div>
+          {delMes.proyeccion !== null ? (
+            <div className="gs-mes__dato">
+              <span className="lu-small lu-muted">{t('A este ritmo cierra en')}</span>
+              <strong className="lu-num">{fmt(delMes.proyeccion)}</strong>
+              <span className="lu-small lu-muted">
+                {delMes.anterior.total > 0
+                  ? t('{mes} cerró en {monto}', { mes: mesAntes, monto: fmt(delMes.anterior.total) })
+                  : t('quedan {n} días', { n: delMes.diasDelMes - delMes.dias })}
+              </span>
+            </div>
+          ) : (
+            <div className="gs-mes__dato">
+              <span className="lu-small lu-muted">{t('El mes anterior')}</span>
+              <strong className="lu-num">{fmt(delMes.anterior.total)}</strong>
+              <span className="lu-small lu-muted">{mesAntes}</span>
+            </div>
+          )}
+          {delMes.dondeMas.length > 0 && (
+            <div className="gs-mes__donde">
+              <span className="lu-small lu-muted">{t('¿Dónde se fue más?')}</span>
+              <ol className="gs-mes__lista">
+                {delMes.dondeMas.map((c) => (
+                  <li key={c.comercio} className="gs-mes__item">
+                    <Link href={conFiltros({ q: c.comercio })} scroll={false} className="gs-mes__link">
+                      {c.comercio}
+                    </Link>
+                    <span className="lu-small lu-muted">{c.n > 1 ? ` · ${t('{n} veces', { n: c.n })}` : ''}</span>
+                    <span className="lu-num gs-mes__monto">{fmt(c.total)}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </section>
+      )}
+
       {enQue.length > 1 && !cat && (
         <section className="gs-enque" aria-label={t('Por categoría')}>
           <h2 className="lu-title">{t('¿En qué se fue?')}</h2>
           <Reparto tramos={enQue.map((c) => ({ id: c.id, tono: c.tone, total: c.total }))} />
           <ul className="gs-enque__lista">
-            {enQue.slice(0, 6).map((c) => (
+            {enQue.slice(0, delMes ? 10 : 6).map((c) => (
               <li key={c.id}>
                 {c.id === 'sin' ? (
                   <span className="gs-enque__cat">
@@ -204,6 +286,7 @@ export default async function GastosPage({ params, searchParams }: PageProps<'/c
                   >
                     <CategoryTag name={c.name} letter={c.letter} tone={c.tone} size="sm" />
                     <span className="lu-num">{fmt(c.total)}</span>
+                    {antes?.get(c.id) ? <Cambio cambio={(c.total - (antes.get(c.id) ?? 0)) / (antes.get(c.id) ?? 1)} corto /> : null}
                   </Link>
                 )}
               </li>
