@@ -82,9 +82,19 @@ class CompraConTarjeta:
     valor: int | None = None
 
 
+# Quien cobra por el comercio (la pasarela o el datáfono), antes del nombre de verdad:
+# «Dl Uber Rides», «Merpago*Meikrem», «Bold Sa El Cafet», «Cac*Farmas Sos»
+_PASARELA = re.compile(r"^(?:(?:dlo?|merpago|mercpago|bold\s+sa|cac|payu|epayco|wompi|sumup)\b[\s.*]*)+", re.IGNORECASE)
+# El centro comercial al final: «Multiplex Nuestro Bogo»
+_LUGAR = re.compile(r"\s+nuestro(?:\s+bog\w*)?\s*$", re.IGNORECASE)
+
+
 def _limpio(nombre: str) -> str:
     nombre = re.sub(r"^\s*comercio\s*:?\s*", "", nombre, flags=re.IGNORECASE)
-    nombre = re.sub(r"[*#_]+", " ", nombre)
+    nombre = re.sub(r"[*#_]+", " ", nombre).strip()
+    sin_pasarela = _PASARELA.sub("", nombre).strip()
+    nombre = sin_pasarela if len(sin_pasarela) >= 3 else nombre
+    nombre = _LUGAR.sub("", nombre)
     palabras = nombre.split()
     # La red corta el nombre: «Cardpay Psp Colombia S», «Surticarnes de la»
     while palabras and (

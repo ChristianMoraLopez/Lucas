@@ -14,9 +14,12 @@ contexto (cuenta, personas, categorías, memoria)
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
+
+from rapidfuzz import fuzz
 
 from . import __version__
 from .cambio import Cambio, CambioNoDisponible, convertir
@@ -29,7 +32,7 @@ from .errors import LlmUnavailable, PermanentError
 from .extract.cascade import Extraction, Extractor
 from .extract.envios import envio_a_persona, montos_del_comprobante, parece_comprobante
 from .extract.moneda import detectar_moneda
-from .extract.numbers import fijar_moneda
+from .extract.numbers import fijar_moneda, normalize_merchant
 from .extract.tarjeta import compra_con_tarjeta
 from .llm.ollama import LlmError, ReceiptLlm
 from .llm.schema import ReceiptExtraction
@@ -70,6 +73,14 @@ class Job:
             payload=row.get("payload") or {},
             type=row.get("type") or "process_message",
         )
+
+
+def _mismo_comercio(leido: str | None, del_banco: str) -> bool:
+    """«Uber» y «Uber Rides» sí; «Comercio Carulla Galerias», «Comprobante de» u «Otro», no."""
+    a, b = normalize_merchant(leido) or "", normalize_merchant(del_banco) or ""
+    if not a or not b or re.match(r"(?:comercio|comprobante|otro|gasto sin nombre)\b", a):
+        return False
+    return fuzz.partial_ratio(a, b) >= 85
 
 
 def _dia_bogota(ts: str | None, fallback: date) -> date:
@@ -342,9 +353,11 @@ class MessageProcessor:
         # ni el NIT (es el de Nu) ni las líneas del comprobante son del gasto
         tarjeta = compra_con_tarjeta(ex.text) if kind != "text" and not parece_pago else None
         if tarjeta:
-            draft.merchant = bonito(tarjeta.comercio)
+            # Si Qwen dio un nombre más limpio del mismo comercio («Uber» por «Uber Rides»), se queda
+            if not _mismo_comercio(draft.merchant, tarjeta.comercio):
+                draft.merchant = bonito(tarjeta.comercio)
+                draft.sources["merchant"] = "comprobante"
             draft.confidence["merchant"] = max(draft.confidence.get("merchant", 0), 0.9)
-            draft.sources["merchant"] = "comprobante"
             if tarjeta.valor and draft.total_cop != tarjeta.valor:
                 draft.total_cop = tarjeta.valor
                 draft.confidence["total"] = 0.95

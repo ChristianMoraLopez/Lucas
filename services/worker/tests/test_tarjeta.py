@@ -86,3 +86,17 @@ def test_la_categoria_que_puso_el_banco():
 def test_una_transferencia_o_un_recibo_cualquiera_no():
     assert compra_con_tarjeta(TRANSFERENCIA) is None
     assert compra_con_tarjeta("PANADERIA LA ESPIGA\nNIT 900.123.456\nTOTAL 11.300") is None
+
+
+def test_sin_la_pasarela_ni_el_centro_comercial():
+    def comercio(nombre: str) -> str | None:
+        c = compra_con_tarjeta(
+            f"nU\nComprobante de\ntransacción\nValor $9.900,00\nPagaste en\nComercio {nombre}\nOrigen\nNu Financiera"
+        )
+        return c.comercio if c else None
+
+    assert comercio("Dl Uber Rides") == "Uber Rides"
+    assert comercio("Merpago*Meikrem") == "Meikrem"
+    assert comercio("Bold Sa El Cafet") == "El Cafet"
+    assert comercio("Multiplex Nuestro Bogo") == "Multiplex"
+    assert comercio("Bold") == "Bold"
