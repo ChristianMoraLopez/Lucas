@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { IncomingMessage } from '../src/connector.js';
-import { type Conversador, conversadorOllama, type Herramientas, montosVerificados } from '../src/conversa.js';
+import { type Conversador, conversadorOllama, type Herramientas, montosVerificados, periodoDe, pideDetalle } from '../src/conversa.js';
 import { Ingestor } from '../src/ingest.js';
 import { clasificadorOllama, precargarOllama } from '../src/qwen.js';
 import { RateLimiter } from '../src/replies.js';
@@ -65,6 +65,8 @@ const herramientas = (buscadas: string[][]): Herramientas => ({
     return BUSQUEDA;
   },
   cuentas: async () => [],
+  gastosDelPeriodo: async () => null,
+  productos: async () => null,
 });
 
 describe('conversar con herramientas', () => {
@@ -85,7 +87,7 @@ describe('conversar con herramientas', () => {
     // Lo que le llegó a Qwen la segunda vez: lo que trajo la herramienta, con el monto ya escrito
     expect(pedidos[1].messages.at(-1)).toMatchObject({ role: 'tool' });
     expect(pedidos[1].messages.at(-1)?.content).toContain('$32.900');
-    expect(pedidos[0].tools).toHaveLength(2);
+    expect(pedidos[0].tools).toHaveLength(4);
   });
 
   it('si inventa un monto, no se manda nada', async () => {
@@ -169,6 +171,13 @@ describe('en el chat', () => {
     expect(store.outbox.at(-1)?.body).toBe('Hola Christian, sobre «¿me explicas cómo funciona esto de dividir?»: con gusto te ayudo con las cuentas 🙌');
   });
 
+  it('«¿cuánto me gasté en ocio el mes pasado?» va a la conversación, no a «mis gastos» de este mes', async () => {
+    const ing = ingestor(async () => 'En noviembre, en ocio: *$367.900* 🎬');
+    await ing.onMessage(contador, wa, m({ text: 'gracias' }));
+    expect(await ing.onMessage(contador, wa, m({ text: 'Y cuánto me gasté en ocio el mes pasado?' }))).toBe('conversa:privado');
+    expect(store.outbox.at(-1)?.body).toBe('En noviembre, en ocio: *$367.900* 🎬');
+  });
+
   it('si la conversación no responde, el «no te entendí» de siempre', async () => {
     const ing = ingestor(async () => null);
     await ing.onMessage(contador, wa, m({ text: 'gracias' }));
@@ -183,5 +192,59 @@ describe('en el chat', () => {
     expect(await ing.onMessage(contador, wa, enGrupo('@573337627471 explícanos cómo funciona esto porfa', ['573337627471']))).toBe('conversa:grupo');
     expect(store.outbox.at(-1)).toMatchObject({ chat_jid: GRUPO, body: 'Claro, les ayudo con las cuentas del grupo 🙌' });
     expect(await ing.onMessage(contador, wa, enGrupo('Luks es lo máximo jaja'))).not.toBe('conversa:grupo');
+  });
+});
+
+describe('el mes y lo que va directo a la conversación', () => {
+  const hoy = new Date('2026-12-10T03:00:00Z'); // 9 dic en Bogotá
+
+  it('«pasado», «noviembre», «este», «2026-01», «año»', () => {
+    expect(periodoDe('pasado', hoy)).toEqual(['2026-11-01', '2026-11-30']);
+    expect(periodoDe('noviembre', hoy)).toEqual(['2026-11-01', '2026-11-30']);
+    expect(periodoDe('este', hoy)).toEqual(['2026-12-01', '2026-12-09']);
+    expect(periodoDe('2026-02', hoy)).toEqual(['2026-02-01', '2026-02-28']);
+    expect(periodoDe('este año', hoy)).toEqual(['2026-01-01', '2026-12-09']);
+    expect(periodoDe('cualquier cosa', hoy)).toBeNull();
+  });
+
+  it('un mes que no ha llegado es el del año pasado', () => {
+    expect(periodoDe('marzo', new Date('2026-02-10T15:00:00Z'))).toEqual(['2025-03-01', '2025-03-31']);
+  });
+
+  it('lo que pide un mes, una categoría o los productos', () => {
+    expect(pideDetalle('Y cuánto me gasté en ocio el mes pasado?')).toBe(true);
+    expect(pideDetalle('Cuánto me gasté en ocio el mes de noviembre?')).toBe(true);
+    expect(pideDetalle('Cual es el producto que más compro en casa')).toBe(true);
+    expect(pideDetalle('¿en qué se nos fue la plata?')).toBe(true);
+    expect(pideDetalle('cuánto debo')).toBe(false);
+    expect(pideDetalle('mis gastos')).toBe(false);
+    expect(pideDetalle('¿cuándo compré comida para el perro?')).toBe(false);
+  });
+
+  it('gastos_del_mes: el período lo pone el conector, no Qwen', async () => {
+    respuestas = [
+      { content: '', tool_calls: [{ function: { name: 'gastos_del_mes', arguments: { mes: 'pasado', categoria: 'Ocio' } } }] },
+      { content: 'En noviembre en ocio se fueron *$367.900* en 12 gastos 🎬' },
+    ];
+    const pedidos: [string, string, string | null][] = [];
+    const h: Herramientas = {
+      ...herramientas([]),
+      gastosDelPeriodo: async (desde, hasta, categoria) => {
+        pedidos.push([desde, hasta, categoria]);
+        return {
+          ok: true,
+          categoria,
+          cuentas: [{ cuenta: 'Casa', moneda: 'COP', total: 367_900, n: 12, tu_pusiste: 143_700, por_categoria: [], comercios: [], gastos: [] }],
+        };
+      },
+    };
+    const r = await conversadorOllama({ baseUrl: url, model: 'qwen', timeoutMs: 5000, ahora: () => hoy }, silentLog)(
+      '¿cuánto en ocio el mes pasado?',
+      'Christian',
+      'es',
+      h,
+    );
+    expect(pedidos).toEqual([['2026-11-01', '2026-11-30', 'Ocio']]);
+    expect(r).toContain('$367.900');
   });
 });

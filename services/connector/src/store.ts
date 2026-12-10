@@ -349,6 +349,31 @@ export interface BusquedaGastos {
   quizas: { n: number; gastos: GastoHallado[] };
 }
 
+/** connector_gastos_del_periodo (migración 820): «¿cuánto en ocio el mes pasado?» */
+export interface GastosDelPeriodo {
+  ok: boolean;
+  desde?: string;
+  hasta?: string;
+  categoria?: string | null;
+  cuentas: {
+    cuenta: string;
+    moneda: string;
+    total: number;
+    n: number;
+    tu_pusiste: number;
+    por_categoria: { categoria: string; total: number; n: number }[];
+    comercios: { comercio: string; total: number; n: number }[];
+    gastos: { fecha: string; comercio: string; total: number }[];
+  }[];
+}
+
+/** connector_productos_mas_comprados (migración 820): los ítems de los recibos, por las veces que se compraron */
+export interface ProductosMasComprados {
+  ok: boolean;
+  recibos_con_items: number;
+  cuentas: { cuenta: string; moneda: string; productos: { producto: string; veces: number; cantidad: number; total: number; ultima: string }[] }[];
+}
+
 /** connector_mis_cuentas (migración 480): por privado, las cuentas de quien escribe, primero donde le falta pagar */
 export interface MisCuentas {
   identity_id: string;
@@ -583,6 +608,8 @@ export interface Store {
   misCuentas(jid: string, sender: Sender): Promise<MisCuentas>;
   /** «¿Cuándo compré comida para el perro?»: en sus cuentas (por privado) o en la del grupo (migración 760) */
   buscarGastos(jid: string, sender: Sender, grupos: string[][], categorias: string[], categoriaBasta: boolean): Promise<BusquedaGastos>;
+  gastosDelPeriodo(jid: string, sender: Sender, desde: string, hasta: string, categoria: string | null): Promise<GastosDelPeriodo>;
+  productosMasComprados(jid: string, sender: Sender, desde: string | null, hasta: string | null): Promise<ProductosMasComprados>;
   /** «privado» o «aquí»; con onlyPending, solo si había una pregunta suya esperando en ese grupo */
   answerPref(
     jid: string,
@@ -880,6 +907,29 @@ export class SupabaseStore implements Store {
       p_name: sender.name,
     });
     return 'identity_id' in r ? r : null;
+  }
+
+  gastosDelPeriodo(jid: string, sender: Sender, desde: string, hasta: string, categoria: string | null) {
+    return this.#rpc<GastosDelPeriodo>('connector_gastos_del_periodo', {
+      p_jid: jid,
+      p_wa_id: sender.id,
+      p_phone: sender.phone,
+      p_lid: sender.lid ?? null,
+      p_desde: desde,
+      p_hasta: hasta,
+      p_categoria: categoria,
+    });
+  }
+
+  productosMasComprados(jid: string, sender: Sender, desde: string | null, hasta: string | null) {
+    return this.#rpc<ProductosMasComprados>('connector_productos_mas_comprados', {
+      p_jid: jid,
+      p_wa_id: sender.id,
+      p_phone: sender.phone,
+      p_lid: sender.lid ?? null,
+      p_desde: desde,
+      p_hasta: hasta,
+    });
   }
 
   buscarGastos(jid: string, sender: Sender, grupos: string[][], categorias: string[], categoriaBasta: boolean) {

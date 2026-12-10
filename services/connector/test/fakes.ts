@@ -13,6 +13,7 @@ import type {
   DetectedResult,
   EliminarGasto,
   GastoPorAbrir,
+  GastosDelPeriodo,
   GroupResult,
   HelloResult,
   ImportResult,
@@ -33,6 +34,7 @@ import type {
   PendientesResult,
   PendingMembers,
   PorAbrirEnEspera,
+  ProductosMasComprados,
   QuestionData,
   QueueHealth,
   ResolverPorAbrirResult,
@@ -432,6 +434,17 @@ export class FakeStore implements Store {
   async buscarGastos(jid: string, _sender: Sender, grupos: string[][], categorias: string[], categoriaBasta: boolean) {
     this.busquedas.push({ jid, grupos, categorias, categoriaBasta });
     return this.hallados;
+  }
+  /** Los gastos de un período y los productos más comprados (migración 820), y con qué los pidieron */
+  delPeriodo: GastosDelPeriodo = { ok: true, cuentas: [] };
+  periodos: { desde: string; hasta: string; categoria: string | null }[] = [];
+  async gastosDelPeriodo(_jid: string, _sender: Sender, desde: string, hasta: string, categoria: string | null) {
+    this.periodos.push({ desde, hasta, categoria });
+    return this.delPeriodo;
+  }
+  masComprados: ProductosMasComprados = { ok: true, recibos_con_items: 0, cuentas: [] };
+  async productosMasComprados(_jid: string, _sender: Sender, _desde: string | null, _hasta: string | null) {
+    return this.masComprados;
   }
   async answerPref(jid: string, sender: Sender, mode: 'privado' | 'aqui', onlyPending: boolean) {
     const id = sender.id ?? '';

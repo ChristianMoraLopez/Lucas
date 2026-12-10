@@ -20,7 +20,7 @@ import {
 } from './chepito.js';
 import { mediosDePago } from './cobros.js';
 import type { GroupInfo, GroupMember, IncomingMessage, MessagingConnector, SessionInfo } from './connector.js';
-import type { Conversador, Herramientas } from './conversa.js';
+import { type Conversador, type Herramientas, pideDetalle } from './conversa.js';
 import { contestarEliminar, esEliminar } from './eliminar.js';
 import {
   CUENTA_CON_MISTER_LUKS,
@@ -532,6 +532,15 @@ export class Ingestor {
     if (!m.media) {
       const confirmacion = await this.#confirmacion(m, texto);
       if (confirmacion) return confirmacion;
+    }
+
+    // «¿Cuánto me gasté en ocio el mes pasado?», «¿qué producto compro más?»: lo responde la conversación
+    if (!m.media && pideDetalle(texto)) {
+      const charla = await this.#conversar(m, texto, idioma, null);
+      if (charla) {
+        await this.#encolar([{ chat_jid: m.chatId, reason: 'answer', body: charla, dedupe_key: `answer:${m.chatId}:${m.messageId}` }]);
+        return 'conversa:privado';
+      }
     }
 
     // «¿Cuándo fue la última vez que compré comida para el perro?» (migración 760)
@@ -1304,6 +1313,8 @@ export class Ingestor {
         return b ? this.store.buscarGastos(m.chatId, m.sender, b.grupos, b.categorias, b.categoriaBasta) : null;
       },
       cuentas: async () => (delGrupo ? [delGrupo] : (await this.store.misCuentas(m.chatId, m.sender)).cuentas),
+      gastosDelPeriodo: (desde, hasta, categoria) => this.store.gastosDelPeriodo(m.chatId, m.sender, desde, hasta, categoria),
+      productos: () => this.store.productosMasComprados(m.chatId, m.sender, null, null),
     };
     const charla = await this.mister.conversar(texto, primerNombre(m.sender.name), idioma, herramientas);
     if (charla) this.log.info({ chat: maskWaId(m.chatId) }, 'Mister Luks conversó');
@@ -1321,6 +1332,14 @@ export class Ingestor {
    */
   async #pregunta(session: SessionInfo, m: IncomingMessage, texto: string, explicito: boolean): Promise<Outcome | null> {
     // «Luks, ¿cuándo compramos pizza?»: lo busca en la cuenta del grupo (y sus noches anteriores) y responde ahí
+    // «@Mister Luks ¿en qué se nos fue noviembre?»: la conversación, con la cuenta del grupo
+    if (session.kind === 'contador' && explicito && pideDetalle(texto)) {
+      const charla = await this.#conversar(m, texto, idiomaDeNumero(m.sender.phone), null);
+      if (charla) {
+        await this.#encolar([{ chat_jid: m.chatId, reason: 'answer', body: charla, dedupe_key: `answer:${m.chatId}:${m.messageId}` }]);
+        return 'conversa:grupo';
+      }
+    }
     if (session.kind === 'contador') {
       const buscado = await this.#buscar(m, texto, m.chatId, idiomaDeNumero(m.sender.phone));
       if (buscado) return buscado;
