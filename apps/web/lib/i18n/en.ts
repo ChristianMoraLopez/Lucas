@@ -2224,4 +2224,23 @@ export const EN: Record<string, string> = {
   igual: 'same',
   '{n} % más': '{n}% more',
   '{n} % menos': '{n}% less',
+  'Anoten lo que entra este mes (el sueldo, la quincena, una prima) y Luks les dice hasta cuándo les alcanza. También por WhatsApp: «entraron 2 millones».':
+    'Log what comes in this month (salary, paycheck, a bonus) and Luks tells you how long it will last. Also on WhatsApp: “2 million came in”.',
+  'Entró {entro} y salió {salio}': '{entro} came in and {salio} went out',
+  'Gastando {monto} al día, {n} días antes de fin de mes.': 'Spending {monto} a day, {n} days before the end of the month.',
+  'Lo que entra, lo que sale y si les alcanza el mes': 'What comes in, what goes out and whether it lasts the month',
+  'Pueden gastar hasta {monto} al día y llegan.': 'You can spend up to {monto} a day and make it.',
+  'Ya salió más de lo que entró': 'More went out than came in',
+  '¿Les alcanza el mes?': 'Will it last the month?',
+  'Para llegar a fin de mes: máximo {monto} al día.': 'To make it to the end of the month: at most {monto} a day.',
+  'Lo que queda es lo que entró menos lo que salió este mes; el gasto al día es el promedio de los últimos 14 días.':
+    'What’s left is what came in minus what went out this month; daily spending is the average of the last 14 days.',
+  'Vienen gastando {monto} al día': 'You’ve been spending {monto} a day',
+  'Les queda este mes': 'Left this month',
+  'Se acabaría el {fecha}': 'It would run out on {fecha}',
+  'Salió este mes': 'Spent this month',
+  'Van {monto} por encima este mes.': 'You’re {monto} over this month.',
+  'Les alcanza hasta fin de mes': 'It lasts until the end of the month',
+  'Gastando {monto} al día, la plata da hasta el {fecha}.': 'Spending {monto} a day, the money lasts until {fecha}.',
+  'Como no han anotado lo que entra, Luks usa el presupuesto del mes.': 'Since no income has been logged, Luks uses this month’s budget.',
 };

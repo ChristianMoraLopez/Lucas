@@ -1,98 +1,38 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useT } from '@/components/idioma';
 import { BillCard, BudgetBar, Sticker } from '@/components/lucas-ui';
 import { MonedaProvider } from '@/components/moneda';
-import { Segmento } from '@/components/segmento';
 import { monthName } from '@/lib/dates';
 import { humanError } from '@/lib/errors';
 import { LOCALE } from '@/lib/i18n';
-import { DECIMALES, deCampo, dinero, type Moneda } from '@/lib/moneda';
-import { EJEMPLO_INFORME, type Escenario, type Evento, type FrecuenciaPago, pagosDelSueldo, proyectar } from '@/lib/proyeccion';
+import { deCampo, dinero, type Moneda } from '@/lib/moneda';
+import type { Plata } from '@/lib/plata';
 import { createClient } from '@/utils/supabase/client';
-import { ComoLoCalcula } from './como-lo-calcula';
 import { type Entrada, Entradas } from './entradas';
-import { GraficaSaldo } from './grafica-saldo';
+
+/*
+ * Presupuesto, para la persona: anota lo que entra (aquí o por WhatsApp:
+ * «entraron 2 millones») y Luks le dice cuánto le queda del mes y si le
+ * alcanza hasta fin de mes. Las cuentas las hace la base (como_va_la_plata,
+ * migración 830): lo mismo que responde Mister Luks.
+ */
 
 interface Props {
   accountId: string;
-  today: string;
   month: string;
   spent: number;
   budget: number | null;
   categories: { id: string; name: string; total: number; budget: number | null }[];
-  ritmo: number;
-  diasRitmo: number;
   puedeEditar: boolean;
   moneda: Moneda;
+  plata: Plata;
   /** Lo que entró este mes (migración 810) */
   entradas: Entrada[];
   usuario: string;
-}
-
-/** Un ingreso o un gasto grande, como lo escribe la persona: fecha y monto */
-interface EventoForm {
-  id: number;
-  tipo: 'ingreso' | 'gasto';
-  fecha: string;
-  monto: number;
-  reinicia: boolean;
-}
-
-interface Form {
-  saldo: number;
-  gastoHoy: number;
-  gastoBase: number;
-  k: number;
-  umbral: number;
-  eventos: EventoForm[];
-  /** Lo que gana el hogar al mes; sus pagos entran solos como eventos */
-  sueldo: number;
-  frecuencia: FrecuenciaPago;
-  diaPago: number;
-  reiniciaPago: boolean;
-}
-
-const HORIZONTE = 90;
-
-export function diasEntre(desde: string, hasta: string) {
-  return Math.round((new Date(`${hasta}T12:00:00`).getTime() - new Date(`${desde}T12:00:00`).getTime()) / 86_400_000);
-}
-
-function masDias(iso: string, n: number) {
-  const f = new Date(`${iso}T12:00:00`);
-  f.setDate(f.getDate() + n);
-  return f.toISOString().slice(0, 10);
-}
-
-/** Redondea a lo que se escribe a mano: mil pesos (o un dólar) */
-const redondo = (n: number, moneda: Moneda) => {
-  const paso = moneda === 'COP' || moneda === 'CLP' ? 1000 : 10 ** DECIMALES[moneda];
-  return Math.max(0, Math.round(n / paso) * paso);
-};
-
-const entro = (p: Props) => p.entradas.reduce((s, e) => s + e.amount_cop, 0);
-
-function inicial(p: Props): Form {
-  // Con presupuesto: lo que queda de él; sin presupuesto: lo que entró menos lo que salió este mes
-  const quedan = p.budget ? p.budget - p.spent : entro(p) - p.spent;
-  const saldo = redondo(Math.max(quedan, 0), p.moneda);
-  const gastoHoy = redondo(p.ritmo, p.moneda);
-  return {
-    saldo,
-    gastoHoy,
-    // En el informe el gasto base fue el 40 % del gasto inicial (40.000 de 100.000)
-    gastoBase: redondo(gastoHoy * 0.4, p.moneda),
-    k: 0.03,
-    umbral: redondo(saldo * 0.15, p.moneda),
-    eventos: [],
-    sueldo: 0,
-    frecuencia: 'quincenal',
-    diaPago: 30,
-    reiniciaPago: true,
-  };
+  today: string;
 }
 
 export function PresupuestoScreen(props: Props) {
@@ -106,367 +46,85 @@ export function PresupuestoScreen(props: Props) {
 function Pantalla(p: Props) {
   const t = useT();
   const fmt = (n: number) => dinero(n, p.moneda, t.idioma);
-  const clave = `luks-proyeccion-${p.accountId}`;
-  const [form, setForm] = useState<Form>(() => inicial(p));
-  const [vista, setVista] = useState<'saldo' | 'gasto'>('saldo');
-
-  // Lo último que la persona escribió en este aparato (solo una comodidad)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: solo al abrir la pantalla; después manda lo que escriba
-  useEffect(() => {
-    try {
-      const guardado = localStorage.getItem(clave);
-      if (guardado) setForm({ ...inicial(p), ...JSON.parse(guardado) });
-    } catch {}
-  }, [clave]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(clave, JSON.stringify(form));
-    } catch {}
-  }, [clave, form]);
-
-  const cambiar = (parcial: Partial<Form>) => setForm((f) => ({ ...f, ...parcial }));
-
-  const escenario: Escenario = useMemo(
-    () => ({
-      saldo: form.saldo,
-      gastoHoy: form.gastoHoy,
-      gastoBase: Math.min(form.gastoBase, form.gastoHoy),
-      k: form.k,
-      umbral: form.umbral,
-      eventos: [
-        ...pagosDelSueldo(p.today, form.sueldo, form.frecuencia, form.diaPago, form.reiniciaPago, HORIZONTE),
-        ...form.eventos
-          .filter((e) => e.monto > 0 && e.fecha >= p.today)
-          .map<Evento>((e) => ({
-            dia: diasEntre(p.today, e.fecha),
-            monto: e.tipo === 'ingreso' ? e.monto : -e.monto,
-            reinicia: e.tipo === 'ingreso' && e.reinicia,
-          })),
-      ],
-    }),
-    [form, p.today],
-  );
-  const listo = escenario.saldo > 0 && escenario.gastoHoy > 0;
-  const r = useMemo(() => (listo ? proyectar(escenario, HORIZONTE) : null), [escenario, listo]);
-
-  const fecha = (dia: number) =>
-    new Date(`${masDias(p.today, Math.floor(dia))}T12:00:00`).toLocaleDateString(LOCALE[t.idioma], { weekday: 'short', day: 'numeric', month: 'short' });
-  const dias = (dia: number) => dia.toLocaleString(LOCALE[t.idioma], { maximumFractionDigits: 1 });
-
-  const ejemplo = () =>
-    setForm({
-      saldo: EJEMPLO_INFORME.saldo,
-      gastoHoy: EJEMPLO_INFORME.gastoHoy,
-      gastoBase: EJEMPLO_INFORME.gastoBase,
-      k: EJEMPLO_INFORME.k,
-      umbral: EJEMPLO_INFORME.umbral,
-      eventos: [],
-      sueldo: 0,
-      frecuencia: form.frecuencia,
-      diaPago: form.diaPago,
-      reiniciaPago: form.reiniciaPago,
-    });
-
-  // Sin presupuesto, el saldo de hoy sale de lo que ganan menos lo que ya gastaron este mes
-  const conSueldo = !p.budget && form.sueldo > 0 ? redondo(Math.max(form.sueldo - p.spent, 0), p.moneda) : null;
-
-  const nuevoEvento = (tipo: EventoForm['tipo']) =>
-    cambiar({
-      eventos: [
-        ...form.eventos,
-        {
-          id: Date.now(),
-          tipo,
-          fecha: masDias(p.today, tipo === 'ingreso' ? 15 : 7),
-          monto: tipo === 'ingreso' ? form.gastoHoy * 10 : form.gastoHoy * 3,
-          reinicia: tipo === 'ingreso',
-        },
-      ],
-    });
-  const editarEvento = (id: number, parcial: Partial<EventoForm>) => cambiar({ eventos: form.eventos.map((e) => (e.id === id ? { ...e, ...parcial } : e)) });
-
-  const mitad = form.k > 0 ? Math.log(2) / form.k : null;
+  const x = p.plata;
+  const fecha = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(LOCALE[t.idioma], { weekday: 'long', day: 'numeric', month: 'long' });
+  const antesDelFin = x.se_acaba ? Math.round((new Date(`${x.fin_de_mes}T12:00:00`).getTime() - new Date(`${x.se_acaba}T12:00:00`).getTime()) / 86_400_000) : 0;
 
   return (
     <div className="hd pr">
       <div className="hd-main">
         <header className="pr-head">
           <h1 className="lu-display">{t('Presupuesto')}</h1>
-          <span className="lu-small lu-muted">{t('Lo que entra, lo que sale y hasta cuándo les alcanza')}</span>
+          <span className="lu-small lu-muted">{t('Lo que entra, lo que sale y si les alcanza el mes')}</span>
         </header>
 
-        <BillCard label={t('Saldo de hoy')} amount={form.saldo} moneda={p.moneda} roll>
-          <span>{t('Este mes entró {entro} y salió {salio}', { entro: fmt(entro(p)), salio: fmt(p.spent) })}</span>
-          <span>{t('Gastan {monto} al día', { monto: fmt(form.gastoHoy) })}</span>
-          {form.sueldo > 0 && <span>{t('Ganan {monto} al mes', { monto: fmt(form.sueldo) })}</span>}
+        <BillCard label={x.queda !== null ? t('Les queda este mes') : t('Salió este mes')} amount={x.queda ?? x.salio} moneda={p.moneda} roll>
+          <span>{t('Entró {entro} y salió {salio}', { entro: fmt(x.entro), salio: fmt(x.salio) })}</span>
+          {x.ritmo > 0 && <span>{t('Vienen gastando {monto} al día', { monto: fmt(x.ritmo) })}</span>}
         </BillCard>
 
-        {r ? (
-          <section className="pr-card pr-result" aria-labelledby="pr-res" aria-live="polite">
-            {r.alerta ? (
-              <Sticker tone="alerta" className="pr-sticker" rotate={5} />
-            ) : (
-              <Sticker tone="confirmado" className="pr-sticker" rotate={5}>
-                {t('Alcanza')}
-              </Sticker>
-            )}
-            <h2 className="lu-title" id="pr-res">
-              {t('¿Les alcanza?')}
-            </h2>
-            {r.alerta ? (
-              <div className="pr-alerta">
-                <span className="lu-label">{t('Alerta')}</span>
-                <strong className="lu-title">
-                  {r.alerta.dia === 0
-                    ? t('Ya están por debajo de {monto}', { monto: fmt(form.umbral) })
-                    : t('Llegarían a {monto} el {fecha}', { monto: fmt(form.umbral), fecha: fecha(r.alerta.dia) })}
-                </strong>
-                {r.alerta.dia > 0 && <span className="lu-small">{t('en {n} días, aun bajando el gasto poco a poco', { n: dias(r.alerta.dia) })}</span>}
-              </div>
-            ) : (
-              <div className="pr-alerta is-bien">
-                <strong className="lu-title">{t('No bajan de {monto} en los próximos {n} días', { monto: fmt(form.umbral), n: HORIZONTE })}</strong>
-              </div>
-            )}
-
-            <dl className="pr-datos">
-              <div>
-                <dt className="lu-label">{t('Se acabaría')}</dt>
-                <dd className="lu-num">
-                  {r.agotamiento ? `${fecha(r.agotamiento.dia)} · ${t('día {n}', { n: dias(r.agotamiento.dia) })}` : t('No en {n} días', { n: HORIZONTE })}
-                </dd>
-              </div>
-              <div>
-                <dt className="lu-label">{t('Gastando siempre {monto}', { monto: fmt(form.gastoHoy) })}</dt>
-                <dd className="lu-num">{r.alertaConstante ? t('alerta el día {n}', { n: dias(r.alertaConstante.dia) }) : t('sin alerta')}</dd>
-              </div>
-              {r.alerta && r.agotamiento && r.agotamiento.dia > r.alerta.dia && (
-                <div>
-                  <dt className="lu-label">{t('Margen después de la alerta')}</dt>
-                  <dd className="lu-num">{t('{n} días', { n: dias(r.agotamiento.dia - r.alerta.dia) })}</dd>
-                </div>
+        <section className="pr-card pr-result" aria-labelledby="pr-res" aria-live="polite">
+          {x.estado === 'alcanza' ? (
+            <Sticker tone="confirmado" className="pr-sticker" rotate={5}>
+              {t('Alcanza')}
+            </Sticker>
+          ) : x.estado === 'no_alcanza' || x.estado === 'sin_plata' ? (
+            <Sticker tone="alerta" className="pr-sticker" rotate={5} />
+          ) : null}
+          <h2 className="lu-title" id="pr-res">
+            {t('¿Les alcanza el mes?')}
+          </h2>
+          {x.estado === 'sin_datos' ? (
+            <p className="lu-small" style={{ margin: 0 }}>
+              {t(
+                'Anoten lo que entra este mes (el sueldo, la quincena, una prima) y Luks les dice hasta cuándo les alcanza. También por WhatsApp: «entraron 2 millones».',
               )}
-            </dl>
-
-            <Segmento
-              label={t('Qué ver en la gráfica')}
-              value={vista}
-              onChange={setVista}
-              opciones={[
-                { value: 'saldo', label: t('Saldo') },
-                { value: 'gasto', label: t('Gasto diario') },
-              ]}
-            />
-            <GraficaSaldo e={escenario} r={r} vista={vista} horizonte={HORIZONTE} moneda={p.moneda} fecha={fecha} />
-            <p className="lu-small lu-muted pr-nota">
-              {t('Es un escenario con sus datos, no una promesa: si cambian el gasto o llega plata que no está aquí, cambia la fecha.')}
             </p>
-          </section>
-        ) : (
-          <p className="lu-small lu-muted pr-card">{t('Escriban el saldo de hoy y el gasto diario para ver hasta cuándo les alcanza.')}</p>
-        )}
-
-        {r && <ComoLoCalcula e={escenario} r={r} moneda={p.moneda} />}
+          ) : x.estado === 'sin_plata' ? (
+            <div className="pr-alerta">
+              <strong className="lu-title">{t('Ya salió más de lo que entró')}</strong>
+              <span className="lu-small">{t('Van {monto} por encima este mes.', { monto: fmt(-(x.queda ?? 0)) })}</span>
+            </div>
+          ) : x.estado === 'no_alcanza' && x.se_acaba ? (
+            <div className="pr-alerta">
+              <strong className="lu-title">{t('Se acabaría el {fecha}', { fecha: fecha(x.se_acaba) })}</strong>
+              <span className="lu-small">{t('Gastando {monto} al día, {n} días antes de fin de mes.', { monto: fmt(x.ritmo), n: antesDelFin })}</span>
+              {x.maximo_por_dia !== null && (
+                <span className="lu-small">
+                  <b>{t('Para llegar a fin de mes: máximo {monto} al día.', { monto: fmt(x.maximo_por_dia) })}</b>
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="pr-alerta is-bien">
+              <strong className="lu-title">{t('Les alcanza hasta fin de mes')}</strong>
+              {x.se_acaba && x.ritmo > 0 && (
+                <span className="lu-small">
+                  {t('Gastando {monto} al día, la plata da hasta el {fecha}.', { monto: fmt(x.ritmo), fecha: fecha(x.se_acaba) })}
+                </span>
+              )}
+              {x.maximo_por_dia !== null && (
+                <span className="lu-small">{t('Pueden gastar hasta {monto} al día y llegan.', { monto: fmt(x.maximo_por_dia) })}</span>
+              )}
+            </div>
+          )}
+          {x.base === 'presupuesto' && (
+            <p className="lu-small lu-muted" style={{ margin: 0 }}>
+              {t('Como no han anotado lo que entra, Luks usa el presupuesto del mes.')}
+            </p>
+          )}
+          {x.estado !== 'sin_datos' && (
+            <p className="lu-small lu-muted" style={{ margin: 0 }}>
+              {t('Lo que queda es lo que entró menos lo que salió este mes; el gasto al día es el promedio de los últimos 14 días.')}
+            </p>
+          )}
+        </section>
       </div>
 
       <aside className="hd-aside">
         <Entradas accountId={p.accountId} today={p.today} entradas={p.entradas} usuario={p.usuario} administra={p.puedeEditar} moneda={p.moneda} />
-
-        <section className="pr-card" aria-labelledby="pr-datos">
-          <div className="hd-sec">
-            <h2 className="lu-title" id="pr-datos">
-              {t('¿Con qué cuentan?')}
-            </h2>
-            <button type="button" className="lu-btn lu-btn--ghost lu-btn--sm" onClick={ejemplo}>
-              {t('Usar el ejemplo del informe')}
-            </button>
-          </div>
-          <div className="pr-sueldo">
-            <div className="pr-grid">
-              <CampoPlata
-                id="pr-sueldo"
-                label={t('¿Cuánto ganan al mes?')}
-                ayuda={t('Entre todos los del hogar, después de descuentos')}
-                value={form.sueldo}
-                moneda={p.moneda}
-                onChange={(sueldo) => cambiar({ sueldo })}
-              />
-              <div className="lu-field">
-                <label className="lu-label" htmlFor="pr-frecuencia">
-                  {t('Les pagan')}
-                </label>
-                <div className="pr-pago">
-                  <select id="pr-frecuencia" value={form.frecuencia} onChange={(e) => cambiar({ frecuencia: e.target.value as FrecuenciaPago })}>
-                    <option value="quincenal">{t('cada quincena (15 y fin de mes)')}</option>
-                    <option value="mensual">{t('una vez al mes')}</option>
-                  </select>
-                  {form.frecuencia === 'mensual' && (
-                    <input
-                      type="number"
-                      min={1}
-                      max={31}
-                      aria-label={t('Día de pago')}
-                      value={form.diaPago}
-                      onChange={(e) => cambiar({ diaPago: Math.min(31, Math.max(1, Number(e.target.value) || 1)) })}
-                    />
-                  )}
-                </div>
-                <label className="pr-ev__reinicia lu-small">
-                  <input type="checkbox" checked={form.reiniciaPago} onChange={(e) => cambiar({ reiniciaPago: e.target.checked })} />
-                  {t('Cuando les pagan vuelven a gastar como hoy')}
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div className="pr-grid">
-            <CampoPlata
-              id="pr-saldo"
-              label={t('Saldo de hoy')}
-              ayuda={t('Lo que tienen para gastar desde hoy')}
-              value={form.saldo}
-              moneda={p.moneda}
-              onChange={(saldo) => cambiar({ saldo })}
-            >
-              {conSueldo != null && conSueldo !== form.saldo && (
-                <button
-                  type="button"
-                  className="pr-sugerencia lu-small"
-                  onClick={() => cambiar({ saldo: conSueldo, umbral: redondo(conSueldo * 0.15, p.moneda) })}
-                >
-                  {t('Usar lo que ganan menos lo gastado este mes: {monto}', { monto: fmt(conSueldo) })}
-                </button>
-              )}
-            </CampoPlata>
-            <CampoPlata
-              id="pr-gasto"
-              label={t('Gasto diario de hoy')}
-              ayuda={t('Promedio de los últimos {n} días: {monto}', { n: p.diasRitmo, monto: fmt(p.ritmo) })}
-              value={form.gastoHoy}
-              moneda={p.moneda}
-              onChange={(gastoHoy) => cambiar({ gastoHoy })}
-            />
-            <CampoPlata
-              id="pr-base"
-              label={t('Gasto que no se recorta')}
-              ayuda={t('Arriendo, servicios, mercado básico: lo de todos los días')}
-              value={form.gastoBase}
-              moneda={p.moneda}
-              onChange={(gastoBase) => cambiar({ gastoBase })}
-            />
-            <CampoPlata
-              id="pr-umbral"
-              label={t('Avísenme al llegar a')}
-              ayuda={t('El saldo mínimo que no quieren tocar')}
-              value={form.umbral}
-              moneda={p.moneda}
-              onChange={(umbral) => cambiar({ umbral })}
-            />
-          </div>
-
-          <div className="lu-field pr-k">
-            <div className="lu-field__top">
-              <label className="lu-label" htmlFor="pr-k">
-                {t('¿Qué tan rápido se ajustan?')}
-              </label>
-              <span className="lu-num lu-small">
-                k = {form.k.toLocaleString(LOCALE[t.idioma], { minimumFractionDigits: 3 })} {t('por día')}
-              </span>
-            </div>
-            <input id="pr-k" type="range" min={0} max={0.08} step={0.005} value={form.k} onChange={(e) => cambiar({ k: Number(e.target.value) })} />
-            <div className="pr-k__ends lu-small lu-muted">
-              <span>{t('Siguen igual')}</span>
-              <span>{t('Recortan rápido')}</span>
-            </div>
-            <span className="lu-small lu-muted">
-              {mitad
-                ? t('El gasto de más se reduce a la mitad en {n} días.', { n: Math.round(mitad) })
-                : t('Con k = 0 el gasto no cambia: es el modelo de gasto constante.')}
-            </span>
-          </div>
-        </section>
-
-        <section className="pr-card" aria-label={t('Lo que viene')}>
-          <div className="pr-eventos">
-            <span className="lu-label">{t('Lo que viene')}</span>
-            {form.eventos.length === 0 && (
-              <p className="lu-small lu-muted pr-vacio">{t('Agreguen la quincena, una prima o un pago grande que ya saben que viene.')}</p>
-            )}
-            <ul>
-              {form.eventos.map((e) => (
-                <li key={e.id} className={`pr-ev pr-ev--${e.tipo}`}>
-                  <select aria-label={t('Tipo')} value={e.tipo} onChange={(x) => editarEvento(e.id, { tipo: x.target.value as EventoForm['tipo'] })}>
-                    <option value="ingreso">{t('Llega plata')}</option>
-                    <option value="gasto">{t('Gasto grande')}</option>
-                  </select>
-                  <input type="date" aria-label={t('Fecha')} min={p.today} value={e.fecha} onChange={(x) => editarEvento(e.id, { fecha: x.target.value })} />
-                  <input
-                    className="lu-num"
-                    inputMode="numeric"
-                    aria-label={t('Monto')}
-                    value={dinero(e.monto, p.moneda, t.idioma)}
-                    onChange={(x) => editarEvento(e.id, { monto: deCampo(x.target.value) })}
-                  />
-                  <button
-                    type="button"
-                    className="pr-ev__x"
-                    aria-label={t('Quitar')}
-                    onClick={() => cambiar({ eventos: form.eventos.filter((x) => x.id !== e.id) })}
-                  >
-                    ×
-                  </button>
-                  {e.tipo === 'ingreso' && (
-                    <label className="pr-ev__reinicia lu-small">
-                      <input type="checkbox" checked={e.reinicia} onChange={(x) => editarEvento(e.id, { reinicia: x.target.checked })} />
-                      {t('Ese día vuelven a gastar como hoy')}
-                    </label>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <div className="pr-ev__add">
-              <button type="button" className="lu-btn lu-btn--secondary lu-btn--sm" onClick={() => nuevoEvento('ingreso')}>
-                + {t('Llega plata')}
-              </button>
-              <button type="button" className="lu-btn lu-btn--secondary lu-btn--sm" onClick={() => nuevoEvento('gasto')}>
-                + {t('Gasto grande')}
-              </button>
-            </div>
-          </div>
-        </section>
-
         <PresupuestoMes {...p} />
       </aside>
-    </div>
-  );
-}
-
-function CampoPlata({
-  id,
-  label,
-  ayuda,
-  value,
-  moneda,
-  onChange,
-  children,
-}: {
-  id: string;
-  label: string;
-  ayuda: string;
-  value: number;
-  moneda: Moneda;
-  onChange: (n: number) => void;
-  children?: React.ReactNode;
-}) {
-  const { idioma } = useT();
-  return (
-    <div className="lu-field lu-field--num">
-      <label className="lu-label" htmlFor={id}>
-        {label}
-      </label>
-      <input id={id} inputMode="numeric" value={dinero(value, moneda, idioma)} onChange={(e) => onChange(deCampo(e.target.value))} />
-      <span className="lu-small lu-muted">{ayuda}</span>
-      {children}
     </div>
   );
 }

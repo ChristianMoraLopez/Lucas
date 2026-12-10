@@ -33,6 +33,7 @@ import type {
   Pago,
   PendientesResult,
   PendingMembers,
+  PlataDeCuenta,
   PorAbrirEnEspera,
   ProductosMasComprados,
   QuestionData,
@@ -441,6 +442,10 @@ export class FakeStore implements Store {
   async gastosDelPeriodo(_jid: string, _sender: Sender, desde: string, hasta: string, categoria: string | null) {
     this.periodos.push({ desde, hasta, categoria });
     return this.delPeriodo;
+  }
+  plata: PlataDeCuenta[] = [];
+  async comoVaLaPlata(_jid: string, _sender: Sender) {
+    return this.plata;
   }
   masComprados: ProductosMasComprados = { ok: true, recibos_con_items: 0, cuentas: [] };
   async productosMasComprados(_jid: string, _sender: Sender, _desde: string | null, _hasta: string | null) {

@@ -67,6 +67,7 @@ const herramientas = (buscadas: string[][]): Herramientas => ({
   cuentas: async () => [],
   gastosDelPeriodo: async () => null,
   productos: async () => null,
+  presupuesto: async () => null,
 });
 
 describe('conversar con herramientas', () => {
@@ -87,7 +88,7 @@ describe('conversar con herramientas', () => {
     // Lo que le llegó a Qwen la segunda vez: lo que trajo la herramienta, con el monto ya escrito
     expect(pedidos[1].messages.at(-1)).toMatchObject({ role: 'tool' });
     expect(pedidos[1].messages.at(-1)?.content).toContain('$32.900');
-    expect(pedidos[0].tools).toHaveLength(4);
+    expect(pedidos[0].tools).toHaveLength(5);
   });
 
   it('si inventa un monto, no se manda nada', async () => {
@@ -246,5 +247,53 @@ describe('el mes y lo que va directo a la conversación', () => {
     );
     expect(pedidos).toEqual([['2026-11-01', '2026-11-30', 'Ocio']]);
     expect(r).toContain('$367.900');
+  });
+});
+
+describe('el presupuesto en la conversación', () => {
+  it('«¿me alcanza hasta fin de mes?» va directo a la conversación', () => {
+    expect(pideDetalle('¿me alcanza hasta fin de mes?')).toBe(true);
+    expect(pideDetalle('cuánto me queda?')).toBe(true);
+    expect(pideDetalle('¿cuándo me quedo sin plata?')).toBe(true);
+  });
+
+  it('Qwen lee el presupuesto y responde con sus montos y su fecha', async () => {
+    respuestas = [
+      { content: '', tool_calls: [{ function: { name: 'presupuesto', arguments: {} } }] },
+      { content: 'En Casa te quedan *$100.000*; gastando $28.571 al día se acaba el 13 de mayo. Para llegar a fin de mes: máximo $4.761 al día ⚠️' },
+    ];
+    const h: Herramientas = {
+      ...herramientas([]),
+      presupuesto: async () => [
+        {
+          cuenta: 'Casa',
+          moneda: 'COP',
+          hoy: '2031-05-10',
+          fin_de_mes: '2031-05-31',
+          dias_que_faltan: 21,
+          estado: 'no_alcanza',
+          base: 'ingresos',
+          entro: 500_000,
+          salio: 400_000,
+          presupuesto: null,
+          queda: 100_000,
+          ritmo: 28_571,
+          se_acaba: '2031-05-13',
+          maximo_por_dia: 4_761,
+          ingresos: [{ fecha: '2031-05-01', monto: 500_000, descripcion: 'quincena' }],
+        },
+      ],
+    };
+    const r = await conversadorOllama({ baseUrl: url, model: 'qwen', timeoutMs: 5000 }, silentLog)('¿me alcanza?', 'Christian', 'es', h);
+    expect(r).toContain('$4.761');
+    const datos = pedidos[1].messages.at(-1)?.content ?? '';
+    expect(datos).toContain('no alcanza hasta fin de mes');
+    expect(datos).toContain('$100.000');
+  });
+
+  it('un monto que no está en el presupuesto no se manda', async () => {
+    respuestas = [{ content: '', tool_calls: [{ function: { name: 'presupuesto', arguments: {} } }] }, { content: 'Te quedan como $2.000.000, tranqui 😎' }];
+    const h: Herramientas = { ...herramientas([]), presupuesto: async () => [] };
+    expect(await conversadorOllama({ baseUrl: url, model: 'qwen', timeoutMs: 5000 }, silentLog)('¿me alcanza?', 'Christian', 'es', h)).toBeNull();
   });
 });

@@ -374,6 +374,25 @@ export interface ProductosMasComprados {
   cuentas: { cuenta: string; moneda: string; productos: { producto: string; veces: number; cantidad: number; total: number; ultima: string }[] }[];
 }
 
+/** connector_como_va_la_plata (migración 830): por cada cuenta de la casa, cuánto queda del mes y si alcanza */
+export interface PlataDeCuenta {
+  cuenta: string;
+  moneda: string;
+  hoy: string;
+  fin_de_mes: string;
+  dias_que_faltan: number;
+  estado: 'sin_datos' | 'sin_plata' | 'alcanza' | 'no_alcanza';
+  base: 'ingresos' | 'presupuesto' | null;
+  entro: number;
+  salio: number;
+  presupuesto: number | null;
+  queda: number | null;
+  ritmo: number;
+  se_acaba: string | null;
+  maximo_por_dia: number | null;
+  ingresos: { fecha: string; monto: number; descripcion: string | null }[];
+}
+
 /** connector_mis_cuentas (migración 480): por privado, las cuentas de quien escribe, primero donde le falta pagar */
 export interface MisCuentas {
   identity_id: string;
@@ -610,6 +629,7 @@ export interface Store {
   buscarGastos(jid: string, sender: Sender, grupos: string[][], categorias: string[], categoriaBasta: boolean): Promise<BusquedaGastos>;
   gastosDelPeriodo(jid: string, sender: Sender, desde: string, hasta: string, categoria: string | null): Promise<GastosDelPeriodo>;
   productosMasComprados(jid: string, sender: Sender, desde: string | null, hasta: string | null): Promise<ProductosMasComprados>;
+  comoVaLaPlata(jid: string, sender: Sender): Promise<PlataDeCuenta[]>;
   /** «privado» o «aquí»; con onlyPending, solo si había una pregunta suya esperando en ese grupo */
   answerPref(
     jid: string,
@@ -918,6 +938,15 @@ export class SupabaseStore implements Store {
       p_desde: desde,
       p_hasta: hasta,
       p_categoria: categoria,
+    });
+  }
+
+  comoVaLaPlata(jid: string, sender: Sender) {
+    return this.#rpc<PlataDeCuenta[]>('connector_como_va_la_plata', {
+      p_jid: jid,
+      p_wa_id: sender.id,
+      p_phone: sender.phone,
+      p_lid: sender.lid ?? null,
     });
   }
 

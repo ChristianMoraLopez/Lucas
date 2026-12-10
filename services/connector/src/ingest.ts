@@ -1315,6 +1315,7 @@ export class Ingestor {
       cuentas: async () => (delGrupo ? [delGrupo] : (await this.store.misCuentas(m.chatId, m.sender)).cuentas),
       gastosDelPeriodo: (desde, hasta, categoria) => this.store.gastosDelPeriodo(m.chatId, m.sender, desde, hasta, categoria),
       productos: () => this.store.productosMasComprados(m.chatId, m.sender, null, null),
+      presupuesto: () => this.store.comoVaLaPlata(m.chatId, m.sender),
     };
     const charla = await this.mister.conversar(texto, primerNombre(m.sender.name), idioma, herramientas);
     if (charla) this.log.info({ chat: maskWaId(m.chatId) }, 'Mister Luks conversó');
