@@ -179,6 +179,39 @@ describe('en el chat', () => {
     expect(store.outbox.at(-1)?.body).toBe('En noviembre, en ocio: *$367.900* 🎬');
   });
 
+  it('si Qwen se demora, primero un «déjame revisar» y después la respuesta', async () => {
+    const lento: Conversador = async () => {
+      await new Promise((ok) => setTimeout(ok, 60));
+      return 'En noviembre, en ocio: *$367.900* 🎬';
+    };
+    const ing = new Ingestor(
+      store,
+      { maxDownloadBytes: 1, maxChatBytes: 1, maxUploadBytes: 1, maxSide: 1600, jpegQuality: 80 },
+      {
+        guiaUrl: 'https://mrluks.com/guia',
+        joins: new RateLimiter({ minIntervalMs: 0, maxPerHourPerGroup: 2, maxPerHourTotal: 4 }, () => 0),
+        conversar: lento,
+        pensandoMs: 10,
+      },
+      silentLog,
+    );
+    await ing.onMessage(contador, wa, m({ text: 'gracias' }));
+    const antes = store.outbox.length;
+    expect(await ing.onMessage(contador, wa, m({ text: '¿cuánto me gasté en ocio el mes pasado?' }))).toBe('conversa:privado');
+    const nuevos = store.outbox.slice(antes).map((o) => o.body);
+    expect(nuevos).toHaveLength(2);
+    expect(nuevos[0]).toMatch(/revisar|momento|momentico/);
+    expect(nuevos[1]).toBe('En noviembre, en ocio: *$367.900* 🎬');
+  });
+
+  it('si responde rápido, no hay «déjame revisar»', async () => {
+    const ing = ingestor(async () => 'Listo 🙌');
+    await ing.onMessage(contador, wa, m({ text: 'gracias' }));
+    const antes = store.outbox.length;
+    await ing.onMessage(contador, wa, m({ text: '¿cuánto me gasté en ocio el mes pasado?' }));
+    expect(store.outbox.slice(antes).map((o) => o.body)).toEqual(['Listo 🙌']);
+  });
+
   it('si la conversación no responde, el «no te entendí» de siempre', async () => {
     const ing = ingestor(async () => null);
     await ing.onMessage(contador, wa, m({ text: 'gracias' }));

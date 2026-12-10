@@ -121,7 +121,15 @@ export interface MisterLuksOptions {
   clasificar?: Clasificador | null;
   /** Qwen conversando con herramientas, cuando ni así se entiende (sin Ollama, no hay) */
   conversar?: Conversador | null;
+  /** Si Qwen tarda más que esto, Mister Luks avisa que está revisando (para que no parezca dañado) */
+  pensandoMs?: number;
 }
+
+/** Lo que dice Mister Luks mientras Qwen piensa (uno distinto según el mensaje) */
+const PENSANDO: Record<Idioma, string[]> = {
+  es: ['🤔 Déjame revisar tus cuentas, ya te digo…', '🔎 Dame un momento, estoy mirando los gastos…', '🧮 Ya miro eso, un momentico…'],
+  en: ['🤔 Let me check your accounts, one moment…', '🔎 Give me a second, I’m looking at the expenses…', '🧮 Checking that, just a moment…'],
+};
 
 const mes = (d: Date) => d.toISOString().slice(0, 7);
 const nombreSeguro = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
@@ -1317,7 +1325,24 @@ export class Ingestor {
       productos: () => this.store.productosMasComprados(m.chatId, m.sender, null, null),
       presupuesto: () => this.store.comoVaLaPlata(m.chatId, m.sender),
     };
-    const charla = await this.mister.conversar(texto, primerNombre(m.sender.name), idioma, herramientas);
+    // Qwen en CPU puede tardar: si se demora, un «déjame revisar» para que sepan que sí está respondiendo
+    const frases = PENSANDO[idioma];
+    const pensando = setTimeout(() => {
+      void this.#encolar([
+        {
+          chat_jid: m.chatId,
+          reason: 'answer',
+          body: frases[[...m.messageId].reduce((n, c) => n + c.charCodeAt(0), 0) % frases.length],
+          dedupe_key: `pensando:${m.chatId}:${m.messageId}`,
+        },
+      ]);
+    }, this.mister.pensandoMs ?? 4000);
+    let charla: string | null;
+    try {
+      charla = await this.mister.conversar(texto, primerNombre(m.sender.name), idioma, herramientas);
+    } finally {
+      clearTimeout(pensando);
+    }
     if (charla) this.log.info({ chat: maskWaId(m.chatId) }, 'Mister Luks conversó');
     return charla;
   }
