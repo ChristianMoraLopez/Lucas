@@ -102,6 +102,11 @@ def test_comercio_a_partir_del_mensaje():
         "Gente, 120 lucas del mercado": "Mercado",
         "Christian pagó 95k de salchipapas": "Salchipapas",
         "Holanda 30k": "Holanda",
+        # Lo que le piden a Mister Luks no es el comercio (Valentina en Casa)
+        "Agrega que metí 1000000 a la deuda de jfk": "Deuda de jfk",
+        "anota que pusimos 50 lucas al arriendo": "Arriendo",
+        "Pony Malta 12 mil": "Pony Malta",
+        "Abono a la tarjeta 300 mil": "Abono a la tarjeta",
     }
     for texto, esperado in casos.items():
         assert merchant_from_text(texto) == esperado

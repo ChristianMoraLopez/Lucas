@@ -76,9 +76,10 @@ class ReceiptExtraction(BaseModel):
     )
     merchant: str | None = Field(
         description="Business trading name as printed (e.g. 'Panadería La Espiga'). For a chat message: a short "
-        "Spanish name of WHAT was paid for, 1-5 words (e.g. 'Taxis al aeropuerto', 'Vale de salud', 'Mercado'); "
-        "never copy the sentence, and leave out amounts, dates, verbs like 'gastamos' and who it was for "
-        "('para Valentina'). Null if unknown."
+        "Spanish name of WHAT was paid for, 1-5 words (e.g. 'Taxis al aeropuerto', 'Vale de salud', 'Mercado', "
+        "'Deuda JFK' for 'Agrega que metí 1000000 a la deuda de jfk'); never copy the sentence, and leave out "
+        "amounts, dates, requests to the bot ('agrega', 'anota'), verbs like 'gastamos' or 'metí' and who it was for "
+        "('para Valentina'). Never null for a chat message about money."
     )
     merchant_nit: str | None = Field(default=None, description="Seller NIT digits if printed, else null")
     date: str | None = Field(description="Purchase date as YYYY-MM-DD, null if not stated")

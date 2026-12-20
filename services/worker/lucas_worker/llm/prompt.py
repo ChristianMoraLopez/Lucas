@@ -29,7 +29,9 @@ Rules:
 - Dates in Colombia are day/month/year. Output YYYY-MM-DD. Relative words ('ayer', 'el sábado') are
   relative to the 'today' date given. If no date is stated, return null.
 - merchant: the store trading name as printed, in title case, without NIT or legal suffixes
-  (S.A.S., Ltda). For chat messages without a store, a short Spanish name of what was paid for.
+  (S.A.S., Ltda). For chat messages without a store, a short Spanish name of what was paid for
+  (1-5 words): 'Agrega que metí 1000000 a la deuda de jfk' -> 'Deuda JFK', '27 K medicamento' ->
+  'Medicamento'. Never copy the whole sentence nor the request to the bot ('agrega', 'anota').
 - payer_name: only if the text says who paid ('la pagó Santi', 'Vale pagó', 'pagado por Laura').
   'pagué' means the sender paid: return null.
 - items: every product line of a receipt or invoice, as printed, with quantity, unit price and line

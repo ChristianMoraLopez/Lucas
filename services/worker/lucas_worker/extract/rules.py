@@ -189,7 +189,10 @@ _VOCATIVO = re.compile(
 # «Christian pagó 95k de salchipapas»: quién pagó tampoco es el comercio
 _QUIEN_PAGO = re.compile(r"^\s*[A-ZÁÉÍÓÚÑ][\wáéíóúñ]*\s+(?=(?:pag[oó]|puso|invit[oó])(?!\w))")
 _INICIO = re.compile(
-    r"^[\s,.;:-]*(?:(?:yo|nosotros|hoy|ayer|de|del|el|la|los|las|en|un|una|unos|unas|para|por|que|se|nos|me|le|les|y"
+    r"^[\s,.;:-]*(?:(?:yo|nosotros|hoy|ayer|de|del|el|la|los|las|en|un|una|unos|unas|para|por|que|se|nos|me|le|les|y|a|al"
+    # Lo que le piden a Mister Luks antes del gasto: «Agrega que metí 1000000 a la deuda de jfk»
+    r"|agreg\w*|anot\w*|apunt\w*|registr\w*|pon|ponle|pone|puse|pusimos|pusieron"
+    r"|met[ií]|metimos|metieron"
     r"|todo|toda|todos|esto|eso|es|fue|era|son|fueron"
     r"|gast\w*|pagu[eé]|pag[oó]|pagamos|pagaron|puso|invit[oó]|compr\w*|ped[ií]\w*|cost\w*|sali[oó]|valieron|vali[oó]|cobr\w*|invert\w*)"
     r"[\s,.;:]+)+",
