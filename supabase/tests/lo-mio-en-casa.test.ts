@@ -72,4 +72,27 @@ describe('lo mío de aquí también en mi casa', () => {
       await expect(tx.query('select public.fijar_reflejo($1, $2)', [PASEO, CASA])).rejects.toThrow(/Elige otra cuenta tuya/);
     });
   });
+
+  it('si en el paseo también está alguien de la casa, entra lo de los dos (aunque allá solo tenga WhatsApp), pagado por quien pagó', async () => {
+    await as(db, U.valeria, async (tx) => {
+      await tx.query('select public.fijar_reflejo($1, $2)', [PASEO, CASA]);
+      await tx.exec('reset role');
+      // Caro no tiene usuario en el paseo, pero su WhatsApp es el de Andrés, que es de la casa
+      await tx.query("insert into public.person_whatsapp_ids (person_id, wa_id) values ($1, '573017778899')", [P.caro]);
+      const { id } = await one<{ id: string }>(
+        tx,
+        `insert into public.expenses (account_id, merchant, expense_date, total_cop, status, source, payer_person_id)
+         values ($1, 'Regalo', current_date, 90000, 'pending_review', 'web', $2) returning id`,
+        [PASEO, P.caro],
+      );
+      await tx.query('select public.replace_equal_split($1, $2)', [id, [P.paseoValeria, P.caro, P.paseoSanti]]);
+      await tx.query(`update public.expenses set status = 'confirmed' where id = $1`, [id]);
+      await tx.exec('set constraints all immediate');
+      const andresCasa = '30000000-0000-4000-8000-000000000002';
+      expect((await reflejo(tx, id)).rows).toEqual([
+        { total_cop: 60_000, status: 'pending_review', payer_person_id: andresCasa, description: 'Lo de la casa en «Paseo Santa Marta»' },
+      ]);
+    });
+  });
 });
+
