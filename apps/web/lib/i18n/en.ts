@@ -2243,4 +2243,8 @@ export const EN: Record<string, string> = {
   'Les alcanza hasta fin de mes': 'It lasts until the end of the month',
   'Gastando {monto} al día, la plata da hasta el {fecha}.': 'Spending {monto} a day, the money lasts until {fecha}.',
   'Como no han anotado lo que entra, Luks usa el presupuesto del mes.': 'Since no income has been logged, Luks uses this month’s budget.',
+  '➖ {monto} que ya pagaste': '➖ {monto} you already paid',
+  '➖ *Te descuenta {monto}* de lo que tú pagaste por los demás:': '➖ *{monto} off* for what you paid for others:',
+  'Lo que ya pagaste': 'What you already paid',
+  '(el resto se cruza con lo que les debes a los demás)': '(the rest offsets what you owe the others)',
 };

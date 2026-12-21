@@ -1,6 +1,7 @@
 /* Compartir las cuentas con quien no usa la app (el link /r/TOKEN) y cobrar
    por WhatsApp. Funciones puras: las usan Liquidar y la página pública. */
 
+import { nombreCategoria } from '@/components/lucas-core';
 import { crearT, type Idioma, type T } from '@/lib/i18n';
 import { corto, DECIMALES, dinero, type Moneda } from '@/lib/moneda';
 import { reciboDe } from './recibo';
@@ -283,7 +284,7 @@ export function detalleCobro({
   t = ES,
   moneda = 'COP',
 }: {
-  expenses: Pick<SettlementExpense, 'merchant' | 'payer_person_id' | 'shares' | 'items'>[];
+  expenses: (Pick<SettlementExpense, 'merchant' | 'payer_person_id' | 'shares' | 'items'> & Partial<Pick<SettlementExpense, 'category'>>)[];
   debtorId: string;
   creditorId: string;
   /** Todas las transferencias (se usan las del deudor) */
@@ -327,8 +328,27 @@ export function detalleCobro({
   const debe = suyas.reduce((s, x) => s + x.amount, 0);
   const consumo = gastos.reduce((s, x) => s + x.r.parte, 0);
   const cierre: string[] = [];
-  // Lo que pagó por otros (o ya pagó) le baja lo que debe
-  if (consumo > debe) cierre.push(t('➖ {monto} de lo que tú pagaste por otros o ya pagaste', { monto: $(consumo - debe) }));
+  // Lo que pagó por otros (o ya pagó) le baja lo que debe: qué fue, gasto por gasto
+  const descuento = consumo - debe;
+  if (descuento > 0) {
+    const porOtros = expenses
+      .filter((e) => e.payer_person_id === debtorId)
+      .map((e) => ({ e, otros: e.shares.filter((x) => x.person_id !== debtorId).reduce((s, x) => s + Number(x.amount_cop), 0) }))
+      .filter((x) => x.otros > 0);
+    if (!porOtros.length) {
+      cierre.push(t('➖ {monto} que ya pagaste', { monto: $(descuento) }));
+    } else {
+      cierre.push(t('➖ *Te descuenta {monto}* de lo que tú pagaste por los demás:', { monto: $(descuento) }));
+      for (const { e, otros } of porOtros.slice(0, MAX_GASTOS)) {
+        const cat = e.category && e.category !== e.merchant ? ` (${nombreCategoria(e.category, t)})` : '';
+        cierre.push(`• *${sinFormato(e.merchant)}*${cat}: ${$(otros)}`);
+      }
+      if (porOtros.length > MAX_GASTOS) cierre.push(`• ${t('… y {n} más en el link', { n: porOtros.length - MAX_GASTOS })}`);
+      const pagado = porOtros.reduce((s, x) => s + x.otros, 0);
+      if (descuento > pagado) cierre.push(`• ${t('Lo que ya pagaste')}: ${$(descuento - pagado)}`);
+      else if (pagado > descuento) cierre.push(t('(el resto se cruza con lo que les debes a los demás)'));
+    }
+  }
   if (suyas.length > 1) {
     const cada = suyas.map((x) => t('{monto} a {nombre}', { monto: $(x.amount), nombre: sinFormato(nombre(x.to)) }));
     cierre.push(t('Le pagas {lista}.', { lista: `${cada.slice(0, -1).join(', ')}${t(' y ')}${cada.at(-1)}` }));

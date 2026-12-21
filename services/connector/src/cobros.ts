@@ -130,6 +130,31 @@ export function loSuyo(gastos: GastoDeAlguien[], personId: string, moneda: Moned
   return { lineas, consumo };
 }
 
+/**
+ * Lo que le baja a lo que debe, gasto por gasto: lo que pagó por los demás
+ * («Almuerzo: $17.000») y, si queda algo, lo que ya pagó.
+ */
+export function descuentoDe(gastos: GastoDeAlguien[], personId: string, descuento: number, moneda: Moneda, idioma: Idioma): string[] {
+  if (descuento <= 0) return [];
+  const en = idioma === 'en';
+  const $ = (n: number) => formatCOP(n, moneda, idioma);
+  const porOtros = gastos
+    .filter((e) => e.payer_person_id === personId)
+    .map((e) => ({ e, otros: e.shares.filter((x) => x.person_id !== personId).reduce((s, x) => s + Number(x.amount_cop), 0) }))
+    .filter((x) => x.otros > 0);
+  if (!porOtros.length) return [en ? `➖ ${$(descuento)} you already paid` : `➖ ${$(descuento)} que ya pagaste`];
+  const lineas = [en ? `➖ *${$(descuento)} off* for what you paid for others:` : `➖ *Te descuenta ${$(descuento)}* de lo que tú pagaste por los demás:`];
+  for (const { e, otros } of porOtros.slice(0, MAX_GASTOS)) lineas.push(`• *${limpio(e.merchant)}*: ${$(otros)}`);
+  if (porOtros.length > MAX_GASTOS) {
+    const mas = porOtros.length - MAX_GASTOS;
+    lineas.push(en ? `• … and ${mas} more in the link` : `• … y ${mas} más en el link`);
+  }
+  const pagado = porOtros.reduce((s, x) => s + x.otros, 0);
+  if (descuento > pagado) lineas.push(en ? `• What you already paid: ${$(descuento - pagado)}` : `• Lo que ya pagaste: ${$(descuento - pagado)}`);
+  else if (pagado > descuento) lineas.push(en ? '(the rest offsets what you owe the others)' : '(el resto se cruza con lo que les debes a los demás)');
+  return lineas;
+}
+
 /** En una línea, para el grupo: «Le Due Torri: Ravioli $48.633 · Coca Cola (1 de 3) $10.000 · propina $6.000 = $64.633» */
 export function enUnaLinea(e: GastoDeAlguien, personId: string, moneda: Moneda, idioma: Idioma): string | null {
   const en = idioma === 'en';
@@ -208,11 +233,7 @@ export function mensajeCobro(c: Cobro, webUrl: string): string {
   if (suyo.length) lineas.push('', en ? '🧾 *Your share, item by item:*' : '🧾 *Lo tuyo, ítem por ítem:*', ...suyo);
 
   const cierre: string[] = [];
-  if (consumo > debe) {
-    cierre.push(
-      en ? `➖ ${$(consumo - debe)} from what you paid for others or already paid` : `➖ ${$(consumo - debe)} de lo que tú pagaste por otros o ya pagaste`,
-    );
-  }
+  cierre.push(...descuentoDe(c.expenses, c.from.id, consumo - debe, c.account.currency, idioma));
   if (varios) {
     const cada = todas.map((t) => (en ? `${$(Number(t.amount))} to ${limpio(t.to)}` : `${$(Number(t.amount))} a ${limpio(t.to)}`));
     cierre.push(en ? `You pay ${lista(cada, idioma)}.` : `Le pagas ${lista(cada, idioma)}.`);

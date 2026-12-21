@@ -310,3 +310,50 @@ describe('los mensajes en inglés y en otras monedas', () => {
     for (const p of d.people) expect(ts.reduce((s, x) => s + (x.to === p.id ? x.amount : 0) - (x.from === p.id ? x.amount : 0), 0)).toBe(p.balance);
   });
 });
+
+describe('lo que pagó el que debe', () => {
+  it('dice qué pagó por los demás, gasto por gasto (JuanCho en Cali-Pachangero)', () => {
+    const comun = { split_method: 'equal' as const, items: null };
+    const expenses = [
+      {
+        merchant: 'Regalo Para Gio',
+        payer_person_id: 'vale',
+        category: 'Regalos',
+        shares: [
+          { person_id: 'juan', amount_cop: 70_000 },
+          { person_id: 'vale', amount_cop: 70_000 },
+          { person_id: 'chris', amount_cop: 70_000 },
+        ],
+        ...comun,
+      },
+      {
+        merchant: 'Uber',
+        payer_person_id: 'vale',
+        category: 'Transporte',
+        shares: [
+          { person_id: 'juan', amount_cop: 55_526 },
+          { person_id: 'vale', amount_cop: 55_526 },
+        ],
+        ...comun,
+      },
+      { merchant: 'Almuerzo', payer_person_id: 'juan', category: 'Restaurante', shares: [{ person_id: 'vale', amount_cop: 17_000 }], ...comun },
+    ];
+    const nombre = (id: string) => ({ juan: 'JuanCho', vale: 'Valdemor', chris: 'Christian' })[id] ?? id;
+    const lineas = detalleCobro({ expenses, debtorId: 'juan', creditorId: 'vale', transfers: [{ from: 'juan', to: 'vale', amount: 108_526 }], nombre });
+    expect(lineas.slice(-2)).toEqual(['➖ *Te descuenta $17.000* de lo que tú pagaste por los demás:', '• *Almuerzo* (Restaurante): $17.000']);
+  });
+
+  it('sin nada pagado por otros, es lo que ya pagó', () => {
+    const expenses = [
+      { merchant: 'Uber', payer_person_id: 'vale', shares: [{ person_id: 'juan', amount_cop: 30_000 }], split_method: 'equal' as const, items: null },
+    ];
+    const lineas = detalleCobro({
+      expenses,
+      debtorId: 'juan',
+      creditorId: 'vale',
+      transfers: [{ from: 'juan', to: 'vale', amount: 20_000 }],
+      nombre: (id) => id,
+    });
+    expect(lineas.at(-1)).toBe('➖ $10.000 que ya pagaste');
+  });
+});
