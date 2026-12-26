@@ -7333,10 +7333,18 @@ a.gr-fila:focus-visible {
 }
 .st-pagos__p {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   font-size: 14px;
   line-height: 20px;
+}
+
+.st-pagos__fin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 /* ---------- Liquidar: a quien pagó por cada uno o cruzando deudas ---------- */

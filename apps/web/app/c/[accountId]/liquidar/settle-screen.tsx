@@ -23,7 +23,16 @@ import { notifyAccountChanged, useAccountChanges } from '@/lib/realtime';
 import { reciboDe } from '@/lib/recibo';
 import { minTransfers } from '@/lib/settlement';
 import { calcularTransferencias, cobroMessage, cruzaDeudas, detalleCobro, displayShare, grupoMessage, sharedLink } from '@/lib/share';
-import { type AvisosDeCobro, asTone, type Pago, plural, type SettlementOverview, type SettlementPerson, type SettlementTransfer } from '@/lib/types';
+import {
+  type AvisosDeCobro,
+  asTone,
+  type Pago,
+  plural,
+  type SettlementOverview,
+  type SettlementPayment,
+  type SettlementPerson,
+  type SettlementTransfer,
+} from '@/lib/types';
 import { createClient } from '@/utils/supabase/client';
 import { PorPersona } from './por-persona';
 
@@ -76,6 +85,8 @@ export function SettleScreen({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState<Accion | null>(null);
+  /** Un pago ya anotado (de antes de reabrir) que se va a quitar porque no era */
+  const [quitarPago, setQuitarPago] = useState<SettlementPayment | null>(null);
   const [token, setToken] = useState(shareToken);
   useEffect(() => setToken(shareToken), [shareToken]);
 
@@ -140,6 +151,8 @@ export function SettleScreen({
 
   // Cobrar por WhatsApp: el admin, o a quien le deben. El mensaje lleva el link
   // donde esa persona ve lo suyo (sin instalar nada) y la publicidad de Luks.
+  // Liquidada ya descontó ese pago: primero se reabre
+  const puedeQuitar = (x: SettlementPayment) => !cerrada && !s && (d.is_admin || x.from === d.my_person_id || x.to === d.my_person_id);
   const puedeCobrar = (x: SettlementTransfer) => !cerrada && !x.paid_at && (d.is_admin || x.to === d.my_person_id);
   const mesDelLink = evento ? null : d.month;
   const cobro = (x: SettlementTransfer, tk: string | null) =>
@@ -246,6 +259,7 @@ export function SettleScreen({
     const { error } = await fn();
     setBusy(null);
     setConfirmar(null);
+    setQuitarPago(null);
     if (error) return setError(humanError(error));
     notifyAccountChanged(accountId);
     refresh();
@@ -261,6 +275,7 @@ export function SettleScreen({
     );
   const marcar = (x: SettlementTransfer, pagada: boolean) => correr(x.id, () => supabase.rpc('mark_transfer', { p_transfer_id: x.id, p_paid: pagada }));
   const reabrir = () => correr('reabrir', () => supabase.rpc('reopen_settlement', { p_settlement_id: (s as NonNullable<typeof s>).id }));
+  const deshacerPago = (x: SettlementPayment) => correr('pago', () => supabase.rpc('deshacer_pago', { p_payment_id: x.id }));
   const cerrar = () => correr('cerrar', () => supabase.rpc('close_account', { p_account_id: accountId }));
 
   let subtitulo: string;
@@ -398,7 +413,20 @@ export function SettleScreen({
                     {t('{de} le pagó a {para}', { de: nombre(x.from), para: nombre(x.to) })}
                     <span className="lu-muted"> · {formatDay(new Date(x.paid_at), undefined, t.idioma)}</span>
                   </span>
-                  <b className="lu-num">{formatCOP(x.amount)}</b>
+                  <span className="st-pagos__fin">
+                    <b className="lu-num">{formatCOP(x.amount)}</b>
+                    {puedeQuitar(x) && (
+                      <button
+                        type="button"
+                        className="lu-btn lu-btn--ghost lu-btn--sm"
+                        disabled={busy !== null}
+                        aria-label={t('Deshacer: {de} le pagó a {para}', { de: nombre(x.from), para: nombre(x.to) })}
+                        onClick={() => setQuitarPago(x)}
+                      >
+                        {t('Deshacer')}
+                      </button>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -545,6 +573,21 @@ export function SettleScreen({
         {t(
           'Se borran las transferencias que falta pagar (las pagadas quedan anotadas) y los gastos se pueden volver a corregir. Después pueden liquidar de nuevo.',
         )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={quitarPago !== null}
+        onOpenChange={(o) => !o && setQuitarPago(null)}
+        title={t('¿Deshacer este pago?')}
+        confirmLabel={t('Deshacer pago')}
+        busy={busy === 'pago'}
+        onConfirm={() => quitarPago && deshacerPago(quitarPago)}
+      >
+        {quitarPago &&
+          t('{de} vuelve a deberle a {para} los {monto} que estaban como pagados.', {
+            de: nombre(quitarPago.from),
+            para: nombre(quitarPago.to),
+            monto: formatCOP(quitarPago.amount),
+          })}
       </ConfirmDialog>
       <ConfirmDialog
         open={confirmar === 'cerrar'}

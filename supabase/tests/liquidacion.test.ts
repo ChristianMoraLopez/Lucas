@@ -213,6 +213,38 @@ describe('liquidar el paseo', () => {
     });
   });
 
+  it('un pago marcado por error se deshace después de reabrir; liquidado, no; y alguien ajeno al pago, tampoco', async () => {
+    await as(db, U.laura, async (tx) => {
+      await revisarTodo(tx, U.laura, PASEO);
+      const antes = (await vista(tx, PASEO)).people;
+      const { id } = await liquidar(tx, PASEO, null, transferencias(antes));
+      const [t0] = (await vista(tx, PASEO)).settlement?.transfers ?? [];
+      await tx.query('select public.mark_transfer($1, true)', [t0.id]);
+      await tx.query('select public.reopen_settlement($1)', [id]);
+      const conPago = (await vista(tx, PASEO)) as Vista & { payments: { id: string }[] };
+      const pago = conPago.payments[0].id;
+
+      // Ni quien no es de la cuenta, ni un miembro que no paga ni recibe
+      await impersonate(tx, U.nuevo);
+      expect(await falla(tx, 'select public.deshacer_pago($1)', [pago])).toMatch(/no existe/);
+      const ajeno = [U.mafe, U.andres, U.santi, U.juanCamilo].find((u) => ![t0.from, t0.to].includes(EN_PASEO[u])) as string;
+      await impersonate(tx, ajeno);
+      expect(await falla(tx, 'select public.deshacer_pago($1)', [pago])).toMatch(/Solo quien paga/);
+
+      // Liquidado con ese pago: primero se reabre
+      await impersonate(tx, U.laura);
+      const otra = await liquidar(tx, PASEO, null, transferencias(conPago.people));
+      expect(await falla(tx, 'select public.deshacer_pago($1)', [pago])).toMatch(/reabran primero/);
+      await tx.query('select public.reopen_settlement($1)', [otra.id]);
+
+      await tx.query('select public.deshacer_pago($1)', [pago]);
+      const v = (await vista(tx, PASEO)) as Vista & { payments: unknown[] };
+      expect(v.payments).toEqual([]);
+      const saldos = (ps: Persona[]) => Object.fromEntries(ps.map((p) => [p.id, p.balance]));
+      expect(saldos(v.people)).toEqual(saldos(antes));
+    });
+  });
+
   it('un gasto nuevo reabre el paseo liquidado: no hace falta otra cuenta', async () => {
     await as(db, U.laura, async (tx) => {
       await revisarTodo(tx, U.laura, PASEO);

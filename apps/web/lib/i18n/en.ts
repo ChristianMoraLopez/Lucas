@@ -2247,4 +2247,11 @@ export const EN: Record<string, string> = {
   '➖ *Te descuenta {monto}* de lo que tú pagaste por los demás:': '➖ *{monto} off* for what you paid for others:',
   'Lo que ya pagaste': 'What you already paid',
   '(el resto se cruza con lo que les debes a los demás)': '(the rest offsets what you owe the others)',
+  'Deshacer: {de} le pagó a {para}': 'Undo: {de} paid {para}',
+  '¿Deshacer este pago?': 'Undo this payment?',
+  'Deshacer pago': 'Undo payment',
+  '{de} vuelve a deberle a {para} los {monto} que estaban como pagados.': '{de} will again owe {para} the {monto} that was marked as paid.',
+  'El pago no existe': 'That payment doesn’t exist',
+  'Solo quien paga, quien recibe o quienes administran lo quitan': 'Only the payer, the recipient or the admins can remove it',
+  'Ya está liquidado con ese pago: reabran primero la liquidación': 'It’s already settled with that payment: reopen the settlement first',
 };
